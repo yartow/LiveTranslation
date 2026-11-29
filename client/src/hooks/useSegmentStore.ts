@@ -1,6 +1,6 @@
 import { useCallback, useReducer, useRef } from 'react';
 import { segmentReducer, initState, type SegmentAction } from '@/lib/sermon/segment-store';
-import { editLogEntry } from '@/lib/sermon/edit-log';
+import { editLogEntries } from '@/lib/sermon/edit-log';
 import type { EditArchive } from '@/hooks/useSessionArchive';
 
 /**
@@ -25,8 +25,7 @@ export function useSegmentStore({ archiveActiveRef, editLog }: EditArchive) {
 
   const applyAction = useCallback((action: SegmentAction) => {
     if (archiveActiveRef.current) {
-      const entry = editLogEntry(action, stateRef.current, Date.now());
-      if (entry) editLog.record(entry);
+      editLogEntries(action, stateRef.current, Date.now()).forEach(entry => editLog.record(entry));
     }
     stateRef.current = segmentReducer(stateRef.current, action);
     dispatch(action);

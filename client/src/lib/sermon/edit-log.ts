@@ -8,7 +8,7 @@ import type { SegmentAction, SegmentStoreState } from './segment-store';
 export interface EditLogEntry {
   t: number;
   id: string;
-  /** Which action: 'EDIT_SOURCE' | 'REPLACE_SOURCE' | 'SET_TARGET_MANUAL' | 'CLEAR_TARGET_MANUAL'. */
+  /** Which action: 'EDIT_SOURCE' | 'REPLACE_SOURCE' | 'SET_TARGET_MANUAL' | 'CLEAR_TARGET_MANUAL' | 'DELETE_SEGMENTS' | 'UNDO_DELETE'. */
   type: string;
   field: 'source' | 'target';
   prev: string;
@@ -37,6 +37,24 @@ export function editLogEntry(action: SegmentAction, before: SegmentStoreState, n
     default:
       return null;
   }
+}
+
+/**
+ * Every log entry for `action`: deleting rows (and undoing that) touches several rows at once, each logged
+ * as its Dutch and English going away (or coming back); every other action is at most editLogEntry's one.
+ */
+export function editLogEntries(action: SegmentAction, before: SegmentStoreState, now: number): EditLogEntry[] {
+  if (action.type !== 'DELETE_SEGMENTS' && action.type !== 'UNDO_DELETE') {
+    const entry = editLogEntry(action, before, now);
+    return entry ? [entry] : [];
+  }
+  const deleting = action.type === 'DELETE_SEGMENTS';
+  const segments = action.type === 'DELETE_SEGMENTS'
+    ? before.ids.filter(id => action.ids.includes(id)).map(id => before.byId[id])
+    : (before.lastDeleted ?? []).map(row => row.segment);
+  return segments.flatMap(seg => ([['source', seg.sourceText], ['target', seg.translatedText]] as const)
+    .filter(([, text]) => text !== '')
+    .map(([field, text]) => ({ t: now, id: seg.id, type: action.type, field, prev: deleting ? text : '', next: deleting ? '' : text })));
 }
 
 /** Buffers entries and hands them to `send` as one JSON-lines body per flush. */

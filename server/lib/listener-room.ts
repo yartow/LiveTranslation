@@ -5,6 +5,7 @@
 // Messages
 //   operator -> room   config {enabled, models, ollamaBaseUrl?, ollamaModel?}   which extra languages are offered
 //                      sync {lines, drafting?, scriptures?} | publish {lines, drafting?, scriptures?} | clear
+//                      remove {ids}   rows the operator deleted; every phone gets a fresh snapshot
 //                      (`drafting` = ids of lines still being typed; used only to debounce translation,
 //                      never forwarded to phones. `scriptures` = {lineId: "John 3:16-18"} for lines that are
 //                      a verbatim Bible reading: the extra-language phones get the verses from their own
@@ -17,7 +18,7 @@
 // straight through; any other language is produced by listener-translate.ts from the stored English.
 
 import {
-  applyClear, applyPublish, applyScriptures, applySync, createHubState, snapshot,
+  applyClear, applyPublish, applyRemove, applyScriptures, applySync, createHubState, snapshot,
   type HubState, type ListenerLine,
 } from './listener-lines';
 import {
@@ -65,7 +66,7 @@ export class ListenerRoom {
    * this socket.
    */
   onBroadcasterMessage(message: unknown, ctx: { operator: boolean }): void {
-    const msg = message as { type?: unknown; lines?: unknown; drafting?: unknown; scriptures?: unknown } | null;
+    const msg = message as { type?: unknown; ids?: unknown; lines?: unknown; drafting?: unknown; scriptures?: unknown } | null;
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'config') {
@@ -90,6 +91,11 @@ export class ListenerRoom {
       this.translator.invalidateScriptures(applyScriptures(this.state, accepted, msg.scriptures));
       this.sendToLanguage('en', { type: 'update', lang: 'en', lines: accepted });
       this.translator.onPublished(accepted, parseDrafting(msg.drafting));
+    } else if (msg.type === 'remove' && Array.isArray(msg.ids)) {
+      if (applyRemove(this.state, msg.ids).length === 0) return;
+      this.translator.onRemoved();
+      // Phones replace (not merge) their view on a snapshot, so the deleted lines disappear.
+      this.sendSnapshots();
     } else if (msg.type === 'clear') {
       applyClear(this.state);
       this.translator.onCleared();

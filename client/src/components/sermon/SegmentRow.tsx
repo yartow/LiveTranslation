@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { AlertCircle, AlertTriangle, BookOpen, Clock, Loader2, Music, RefreshCw, Scale } from 'lucide-react';
+import { AlertCircle, AlertTriangle, BookOpen, Clock, Loader2, Music, RefreshCw, Scale, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { Segment } from '@/lib/sermon/segment-model';
@@ -38,6 +38,12 @@ interface SegmentRowProps {
   onEnterNext: (id: string, cell: CellKind) => void;
   confidenceStore: ConfidenceStore;
   onLyricsLink: (id: string, cell: CellKind, link: string) => void;
+  /** Ticked for "delete selected". */
+  selected: boolean;
+  /** The row's checkbox; `range` = Shift was held (select everything since the last one clicked). Must be stable. */
+  onToggleSelect: (id: string, range: boolean) => void;
+  /** The row's × button. Must be stable. */
+  onDelete: (id: string) => void;
 }
 
 // Single scroll-container row: source and target are two flex children of
@@ -50,10 +56,10 @@ interface SegmentRowProps {
 // translating a different one re-renders zero unrelated rows — that's the
 // primary mechanism (ahead of the uncontrolled-input trick in SourceCell)
 // behind "editing survives new segments streaming in".
-function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onEnterNext, confidenceStore, onLyricsLink }: SegmentRowProps) {
+function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onEnterNext, confidenceStore, onLyricsLink, selected, onToggleSelect, onDelete }: SegmentRowProps) {
   return (
     <div
-      className="flex items-stretch flex-col md:flex-row border-b border-border/60 last:border-b-0"
+      className={'flex items-stretch flex-col md:flex-row border-b border-border/60 last:border-b-0' + (selected ? ' bg-destructive/10' : '')}
       data-testid={`row-${segment.id}`}
     >
       <div className="flex-1 min-w-0 md:border-r border-border/60 group-data-[collapsed=source]/grid:hidden">
@@ -174,6 +180,30 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
       <div className="flex-1 min-w-0 group-data-[collapsed=target]/grid:hidden">
         <TargetCell segment={segment} dispatch={dispatch} activeSegmentIdRef={activeSegmentIdRef} onEnterNext={onEnterNext} onLyricsLink={onLyricsLink} />
       </div>
+
+      <div className="flex items-center md:items-start justify-end md:justify-center gap-1.5 md:w-14 shrink-0 px-2 md:px-0 py-1 md:py-2.5">
+        <input
+          type="checkbox"
+          tabIndex={-1}
+          checked={selected}
+          onChange={(e) => onToggleSelect(segment.id, (e.nativeEvent as MouseEvent).shiftKey)}
+          className="w-3.5 h-3.5 accent-destructive cursor-pointer"
+          aria-label="Select this row"
+          title="Select this row (Shift+click selects a range)"
+          data-testid={`select-${segment.id}`}
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => onDelete(segment.id)}
+          className="rounded p-0.5 text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors"
+          aria-label="Delete this row"
+          title="Delete this row (Dutch and English)"
+          data-testid={`delete-${segment.id}`}
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -182,5 +212,6 @@ export default memo(SegmentRowImpl, (prev, next) =>
   prev.segment === next.segment && prev.dispatch === next.dispatch &&
   prev.onRefreshOne === next.onRefreshOne && prev.flushersRef === next.flushersRef &&
   prev.onSelectText === next.onSelectText && prev.onEnterNext === next.onEnterNext &&
-  prev.confidenceStore === next.confidenceStore && prev.onLyricsLink === next.onLyricsLink,
+  prev.confidenceStore === next.confidenceStore && prev.onLyricsLink === next.onLyricsLink &&
+  prev.selected === next.selected && prev.onToggleSelect === next.onToggleSelect && prev.onDelete === next.onDelete,
 );

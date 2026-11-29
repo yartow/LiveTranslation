@@ -8,8 +8,9 @@
 
 import fs from 'fs/promises';
 import path from 'path';
+import { DATA_DIR } from './app-root';
 
-const DEFAULT_DIR = path.resolve(import.meta.dirname, '..', '..', 'data', 'transcripts');
+const DEFAULT_DIR = path.join(DATA_DIR, 'transcripts');
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Read fresh on every call so tests can point it elsewhere. */

@@ -41,6 +41,13 @@ export interface SegmentStoreState {
   nextSeq: number;
   sessionId: string;
   activeReading: ActiveReading | null;
+  /** The rows removed by the latest DELETE_SEGMENTS, with the position each had: what UNDO_DELETE puts back. Not restored after a reload. */
+  lastDeleted?: DeletedRow[];
+}
+
+export interface DeletedRow {
+  segment: Segment;
+  index: number;
 }
 
 export function initState(sessionId: string): SegmentStoreState {
@@ -100,6 +107,10 @@ export type SegmentAction =
   | { type: 'NOTE_READING_MISS' }
   | { type: 'CLEAR_ACTIVE_READING' }
   | { type: 'CLEAR_ALL'; sessionId: string }
+  // The operator removes rows (Dutch and English together); one level of undo.
+  | { type: 'DELETE_SEGMENTS'; ids: string[] }
+  | { type: 'UNDO_DELETE' }
+  | { type: 'FORGET_DELETED' }
   // Autosave restore (see restoredState): replaces the whole store.
   | { type: 'RESTORE_STATE'; state: SegmentStoreState };
 
@@ -149,6 +160,11 @@ export function mergeRestored(restored: SegmentStoreState, current: SegmentStore
 
 function replace(state: SegmentStoreState, id: string, segment: Segment): SegmentStoreState {
   return { ...state, byId: { ...state.byId, [id]: segment } };
+}
+
+/** Makes every row's `index` match its position, replacing only the rows that moved (mutates `byId`, a fresh copy). */
+function renumber(ids: string[], byId: Record<string, Segment>): void {
+  ids.forEach((id, i) => { if (byId[id].index !== i) byId[id] = { ...byId[id], index: i }; });
 }
 
 // A stale APPLY_TRANSLATION/SET_ERROR reply is normally harmless to just drop
@@ -453,6 +469,42 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
     case 'RESTORE_STATE':
       return action.state;
 
+    // nextSeq is left alone, so a deleted row's id is never handed out again. A late translation reply for a
+    // deleted row finds no row and is dropped; the ingest buffer releases a deleted live row (canWriteLive).
+    case 'DELETE_SEGMENTS': {
+      const doomed = new Set(action.ids);
+      const deleted: DeletedRow[] = [];
+      const ids: string[] = [];
+      const byId = { ...state.byId };
+      state.ids.forEach((id, index) => {
+        if (!doomed.has(id)) { ids.push(id); return; }
+        deleted.push({ segment: byId[id], index });
+        delete byId[id];
+      });
+      if (!deleted.length) return state;
+      renumber(ids, byId);
+      return { ...state, ids, byId, lastDeleted: deleted };
+    }
+
+    // Rows go back where they were (ascending, so earlier insertions make room for later ones). A row that was
+    // live or mid-translation comes back PENDING: nothing is going to finish it.
+    case 'UNDO_DELETE': {
+      if (!state.lastDeleted) return state;
+      const ids = [...state.ids];
+      const byId = { ...state.byId };
+      for (const { segment, index } of state.lastDeleted) {
+        if (byId[segment.id]) continue;
+        const inFlight = segment.status === 'TRANSLATING' || segment.status === 'PROVISIONAL';
+        byId[segment.id] = inFlight ? { ...segment, status: 'PENDING' } : segment;
+        ids.splice(Math.min(index, ids.length), 0, segment.id);
+      }
+      renumber(ids, byId);
+      return { ...state, ids, byId, lastDeleted: undefined };
+    }
+
+    case 'FORGET_DELETED':
+      return state.lastDeleted ? { ...state, lastDeleted: undefined } : state;
+
     default:
       return state;
   }
@@ -473,6 +525,13 @@ export const hasNoSource = (seg: Segment): boolean => !seg.sourceText.trim() || 
 
 export function selectDirtyIds(state: SegmentStoreState): string[] {
   return state.ids.filter(id => !hasNoSource(state.byId[id]) && isDirty(state.byId[id]));
+}
+
+/** The ids from `from` to `to` inclusive, in either direction (Shift+click on the row checkboxes). Just `to` when `from` is gone. */
+export function selectRange(state: SegmentStoreState, from: string, to: string): string[] {
+  const a = state.ids.indexOf(from), b = state.ids.indexOf(to);
+  if (b === -1) return [];
+  return a === -1 ? [to] : state.ids.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
 /** The row after `id` (null for the last row or an unknown id) — where Return moves to. */

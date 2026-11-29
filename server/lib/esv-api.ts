@@ -20,13 +20,14 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './app-root';
 
 export const ESV_ATTRIBUTION =
   'Scripture quotations marked ESV are from the ESV® Bible (The Holy Bible, English Standard Version®), ' +
   'copyright © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.';
 
 function resolveCacheDir(): string {
-  return process.env.ESV_CACHE_DIR || path.resolve(import.meta.dirname, '..', '..', 'data', 'bible-cache', 'esv');
+  return process.env.ESV_CACHE_DIR || path.join(DATA_DIR, 'bible-cache', 'esv');
 }
 
 function cacheKey(bookEn: string, chapter: number, verseStart: number, verseEnd: number): string {

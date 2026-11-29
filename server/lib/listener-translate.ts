@@ -265,6 +265,12 @@ export class ListenerTranslator {
 
   /** The operator replaced the whole backlog (`sync`): forget what no longer exists, translate what phones need. */
   onSynced(): void {
+    this.onRemoved();
+    Array.from(this.active).forEach(lang => this.startCatchUp(lang));
+  }
+
+  /** Lines left the backlog: forget what was shown for them and any translation still waiting to start. */
+  onRemoved(): void {
     const keep = this.state.lines;
     this.shown.forEach(byId => {
       Array.from(byId.keys()).forEach(id => { if (!keep.has(id)) byId.delete(id); });
@@ -272,7 +278,6 @@ export class ListenerTranslator {
     Array.from(this.pending.keys()).forEach(key => {
       if (!keep.has(key.slice(key.indexOf('\0') + 1))) this.cancel(key);
     });
-    Array.from(this.active).forEach(lang => this.startCatchUp(lang));
   }
 
   /** A new service started: nothing shown carries over. The memo stays — identical English is still free. */

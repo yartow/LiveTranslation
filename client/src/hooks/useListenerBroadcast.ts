@@ -79,6 +79,17 @@ export function computeBatch(
 }
 
 /**
+ * Ids that were published and whose row has since been deleted; forgets them in `published` (so an undo
+ * publishes them afresh). A row that is merely unfinished (being re-translated, edited) is still in the
+ * store and stays on the phones.
+ */
+export function computeRemovals(state: SegmentStoreState, published: Map<string, PublishedEntry>): string[] {
+  const removed = Array.from(published.keys()).filter(id => !state.byId[id]);
+  for (const id of removed) published.delete(id);
+  return removed;
+}
+
+/**
  * Ids in `batch` that the operator typed by hand (manualOverride). The hub debounces translating those into
  * the other listener languages until the typing stops; a finished machine line is translated at once. A
  * hint that rides on the `publish` message only — it is never part of a line and never reaches a phone.
@@ -240,6 +251,9 @@ export function useListenerBroadcast(
       ws.send(JSON.stringify({ type: 'sync', lines: all, ...withHints(scriptureHints(all, state)) }));
       return;
     }
+    // Removals first: the batch after it carries the new positions of the rows that moved up.
+    const removed = computeRemovals(state, publishedRef.current);
+    if (removed.length > 0) ws.send(JSON.stringify({ type: 'remove', ids: removed }));
     const batch = computeBatch(state, publishedRef.current, false);
     if (batch.length > 0) {
       const drafting = draftingIds(batch, state);

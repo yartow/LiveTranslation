@@ -10,12 +10,13 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
+import { DATA_DIR } from './app-root';
 
 export type VerseMap = Record<string, string>; // "bookNumber:chapter:verse" -> text
 
 /** Not cached at module scope (deliberately) — reads process.env fresh each call so tests can stub BIBLE_DIR without a module reset. Mirrors glossary-file.ts's resolveGlossaryDir() and bible-books.ts's resolveBibleDir(). */
 function resolveBibleDir(): string {
-  return process.env.BIBLE_DIR || path.resolve(import.meta.dirname, '..', '..', 'data', 'bible');
+  return process.env.BIBLE_DIR || path.join(DATA_DIR, 'bible');
 }
 
 /** English texts we can substitute. KJV is always bundled (public domain); ESV/LSB exist only if scripts/build-bible-data.ts found their XML sources. */
