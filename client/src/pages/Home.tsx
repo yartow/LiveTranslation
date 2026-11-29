@@ -973,6 +973,7 @@ export default function Home() {
         onUpdate={updateSettings}
         webGpuSupported={webGpuSupported}
         mode="live"
+        isRecording={isRecording}
       />
 
       <SessionHistoryDialog

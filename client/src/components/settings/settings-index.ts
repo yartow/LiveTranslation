@@ -69,7 +69,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   { id: 'live-audio', group: 'live', title: 'Audio & chunking', summary: 'Overlap, silence detection, streaming', scope: 'live', icon: 'SlidersHorizontal' },
   // ── Advanced ──
   { id: 'debug', group: 'advanced', title: 'Debug', summary: 'Live status messages', scope: 'both', icon: 'Bug' },
-  { id: 'server', group: 'advanced', title: 'Server', summary: 'Restart the app to pick up an update', scope: 'both', icon: 'RotateCw' },
+  { id: 'server', group: 'advanced', title: 'Server', summary: 'Restart or stop the app', scope: 'both', icon: 'RotateCw' },
 ];
 
 export const SETTINGS_ITEMS: SettingsItem[] = [
@@ -150,6 +150,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
 
   // ── Debug ──
   { id: 'server-restart', page: 'server', label: 'Restart server', description: 'Stops the app\'s server and starts it again (rebuilding first if the code changed), then reloads this page. Use it after an update. Not available while recording or when started with npm run dev.', keywords: ['restart', 'reboot', 'update', 'rebuild', 'server', 'reload', 'stuck'] },
+  { id: 'server-stop', page: 'server', label: 'Stop server', description: 'Shuts down the app\'s server and local Whisper, freeing their memory. Listener phones disconnect. Click the CTT.AY icon to start it again. Not available while recording or when started with npm run dev.', keywords: ['stop', 'quit', 'shut down', 'exit', 'memory', 'cpu', 'gpu', 'server'] },
   { id: 'debug-mode', page: 'debug', label: 'Show live status messages', description: 'Displays a real-time log of what the app is doing — recording, sending to Whisper, API key errors, etc.', keywords: ['debug', 'log', 'status', 'diagnostics'] },
 ];
 

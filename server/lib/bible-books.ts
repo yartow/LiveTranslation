@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './app-root';
 
 export interface BibleBook {
   n: number;
@@ -18,7 +19,7 @@ export interface BibleBook {
   abbr: string;
 }
 
-const DEFAULT_BIBLE_DIR = path.resolve(import.meta.dirname, '..', '..', 'data', 'bible');
+const DEFAULT_BIBLE_DIR = path.join(DATA_DIR, 'bible');
 
 /** Not cached at module scope (deliberately) — reads process.env fresh each call so tests can stub BIBLE_DIR without a module reset. Mirrors glossary-file.ts's resolveGlossaryDir(). */
 function resolveBibleDir(): string {

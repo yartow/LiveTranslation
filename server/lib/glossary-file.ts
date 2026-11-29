@@ -9,15 +9,14 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { parseCsv } from './csv-parse';
+import { DATA_DIR } from './app-root';
 
 export const MAX_GLOSSARY_BYTES = 512 * 1024;
-
-const DEFAULT_DIR = path.resolve(import.meta.dirname, '..', '..', 'data');
 
 /** Not cached at module scope (deliberately) — reads process.env fresh each call so tests can stub GLOSSARY_DIR without a module reset. */
 export function getGlossaryDir(): string {
   const envDir = process.env.GLOSSARY_DIR;
-  return envDir ? path.resolve(envDir) : DEFAULT_DIR;
+  return envDir ? path.resolve(envDir) : DATA_DIR;
 }
 
 export type GlossaryKind = 'csv' | 'md';

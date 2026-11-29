@@ -26,13 +26,17 @@ export function useAutosaveRestore(
   const settleOffer = useCallback(() => { offerOpenRef.current = false; setOfferOpen(false); }, []);
 
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // This page has had rows: an empty grid then means they were deleted, and the old record must go too.
+  const hadRowsRef = useRef(false);
+  if (state.ids.length) hadRowsRef.current = true;
   const saveNow = useCallback(() => {
     if (offerOpenRef.current) return;
     const s = stateRef.current;
     if (s.ids.length) saveAutosave(s, s.ids.length).catch(() => {});
+    else if (hadRowsRef.current) clearAutosave().catch(() => {});
   }, [stateRef]);
   useEffect(() => {
-    if (state.ids.length === 0 || autosaveTimerRef.current) return;
+    if (!hadRowsRef.current || autosaveTimerRef.current) return;
     autosaveTimerRef.current = setTimeout(() => { autosaveTimerRef.current = null; saveNow(); }, 3000);
   }, [state, saveNow, offerOpen]);
   useEffect(() => {

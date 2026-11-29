@@ -245,8 +245,10 @@ export default function ListenerMode() {
   }, []);
 
   return (
-    <div className="flex flex-col h-screen bg-background text-foreground">
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 border-b border-border">
+    // Pinned to the visible screen: h-screen (100vh) is taller than a phone's view while its browser toolbar
+    // shows, which let the whole page scroll and carry the header (and the language picker) out of sight.
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground">
+      <header className="shrink-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 border-b border-border">
         <span className="text-sm font-medium text-muted-foreground">{ui.title}</span>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {offered.length > 0 && (
@@ -295,7 +297,7 @@ export default function ListenerMode() {
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-6"
+        className="flex-1 overflow-y-auto overscroll-contain px-4 py-6"
       >
         <div className="max-w-prose mx-auto space-y-4" lang={info.htmlLang}>
           {orderedLines.length === 0 ? (

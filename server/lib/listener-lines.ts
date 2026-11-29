@@ -86,6 +86,17 @@ export function applyClear(state: HubState): void {
   state.scriptures.clear();
 }
 
+/** Drops lines the operator deleted. Returns the ids that were actually there. */
+export function applyRemove(state: HubState, rawIds: unknown[]): string[] {
+  const removed: string[] = [];
+  for (const id of rawIds) {
+    if (typeof id !== 'string' || !state.lines.delete(id)) continue;
+    state.scriptures.delete(id);
+    removed.push(id);
+  }
+  return removed;
+}
+
 /** Longest scripture reference the hub keeps ("2 Thessalonians 3:16-18" is 23 characters). */
 export const MAX_REFERENCE_LENGTH = 64;
 

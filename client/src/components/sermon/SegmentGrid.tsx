@@ -5,7 +5,9 @@ import { visibleCell, type CollapsedColumn } from '@/lib/sermon/layout';
 import { selectOrdered, selectNextId, type SegmentStoreState, type SegmentAction } from '@/lib/sermon/segment-store';
 import { focusSegmentCell, type CellKind } from '@/lib/sermon/focus-cell';
 import type { ConfidenceStore } from '@/lib/sermon/confidence-store';
+import { useRowDelete } from '@/hooks/useRowDelete';
 import SegmentRow from './SegmentRow';
+import DeleteBar from './DeleteBar';
 import type { SourceSelection } from './AddToGlossaryBubble';
 
 interface SegmentGridProps {
@@ -47,6 +49,9 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
   const collapsedRef = useRef(collapsed);
   collapsedRef.current = collapsed;
 
+  const { selected, toggleSelect, clearSelection, deleteRow, deleteSelected, undoDelete, dismissUndo, restoredRef } =
+    useRowDelete(state, dispatch, activeSegmentIdRef, containerRef);
+
   const isNearBottom = useCallback(() => {
     const el = containerRef.current;
     if (!el) return true;
@@ -69,7 +74,10 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
       pendingFocusRef.current = null;
       return;
     }
-    if (grew <= 0) return;
+    // Rows put back by Undo are not new text: leave the view where it is.
+    const restored = restoredRef.current;
+    restoredRef.current = false;
+    if (grew <= 0 || restored) return;
     const el = containerRef.current;
     const editingInside = !!el && el.contains(document.activeElement);
     if (stickToBottomRef.current && !editingInside) {
@@ -78,6 +86,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
       setPendingNew(n => n + grew);
     }
   }, [state.ids.length]);
+
+  const deleteBarShown = selected.size > 0 || !!state.lastDeleted;
 
   // Text size: the cells' heights are fixed in px, so tell them to re-measure (a font-size change alters
   // neither text nor width), and keep a view that was at the bottom at the bottom.
@@ -186,6 +196,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
               <PanelRightClose className="w-4 h-4" />
             </button>
           </div>
+          {/* Lines up with each row's select/delete column. */}
+          <div className="hidden md:block w-14 shrink-0" />
         </div>
         {segments.length === 0 && (
           <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
@@ -204,6 +216,9 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             onEnterNext={handleEnterNext}
             confidenceStore={confidenceStore}
             onLyricsLink={onLyricsLink}
+            selected={selected.has(segment.id)}
+            onToggleSelect={toggleSelect}
+            onDelete={deleteRow}
           />
         ))}
       </div>
@@ -211,12 +226,20 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover-elevate"
+          className={(deleteBarShown ? 'bottom-16' : 'bottom-3') + " absolute left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover-elevate"}
           data-testid="button-jump-to-new"
         >
           {pendingNew} new {pendingNew === 1 ? 'segment' : 'segments'} <ChevronDown className="w-3.5 h-3.5" />
         </button>
       )}
+      <DeleteBar
+        selectedCount={selected.size}
+        deletedCount={state.lastDeleted?.length ?? 0}
+        onDeleteSelected={deleteSelected}
+        onClearSelection={clearSelection}
+        onUndo={undoDelete}
+        onDismissUndo={dismissUndo}
+      />
     </div>
   );
 }
