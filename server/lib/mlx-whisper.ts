@@ -305,7 +305,7 @@ class MlxWorkerManager {
     }
   }
 
-  /** Stops the worker without restarting it (tests). */
+  /** Stops the worker without restarting it. */
   shutdown(): void {
     this.shuttingDown = true;
     this.proc?.kill();
@@ -438,6 +438,11 @@ export function getMlxWorkerStats(): MlxWorkerStats {
 }
 
 /** Stops the worker without restarting it — tests only. */
+/** Ends the sidecar at once (mid-decode too), so "Stop server" frees the model's memory immediately. */
+export function shutdownMlxWorker(): void {
+  manager.shutdown();
+}
+
 export function _shutdownMlxWorkerForTests(): void {
   manager.shutdown();
 }

@@ -473,17 +473,34 @@ export function DebugPage({ settings, onUpdate }: SettingsPageProps) {
 
 // ── Server ──
 
-type RestartPhase = 'idle' | 'confirm' | 'restarting' | 'failed';
+type RestartPhase = 'idle' | 'confirm' | 'restarting' | 'confirm-stop' | 'stopping' | 'stopped' | 'failed';
+
+const serverAlive = () => fetch('/api/asr-debug/status', { cache: 'no-store' }).then(r => r.ok, () => false);
+
+async function postServerCommand(path: '/api/restart' | '/api/stop', name: string): Promise<void> {
+  const res = await fetch(path, { method: 'POST', headers: { 'X-CTT-Restart': '1' } });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `${name} failed (${res.status})`);
+  }
+}
+
+async function waitForStop(): Promise<boolean> {
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    if (!(await serverAlive())) return true;
+  }
+  return false;
+}
 
 // Waits for the old server to go away and the new one to answer, then reloads this page onto the new
 // build. A rebuild can take half a minute, so it gives up only after 90 s.
 async function waitForRestart(): Promise<boolean> {
-  const alive = () => fetch('/api/asr-debug/status', { cache: 'no-store' }).then(r => r.ok, () => false);
   const started = Date.now();
   let wentDown = false;
   while (Date.now() - started < 90_000) {
     await new Promise(r => setTimeout(r, 500));
-    const up = await alive();
+    const up = await serverAlive();
     if (!up) wentDown = true;
     else if (wentDown || Date.now() - started > 4_000) return true;
   }
@@ -498,11 +515,7 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
     setPhase('restarting');
     setError('');
     try {
-      const res = await fetch('/api/restart', { method: 'POST', headers: { 'X-CTT-Restart': '1' } });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? `Restart failed (${res.status})`);
-      }
+      await postServerCommand('/api/restart', 'Restart');
       if (await waitForRestart()) { window.location.reload(); return; }
       throw new Error('The server did not come back within 90 seconds. See data/launcher.log.');
     } catch (err) {
@@ -510,6 +523,21 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
       setPhase('failed');
     }
   };
+
+  const stop = async () => {
+    setPhase('stopping');
+    setError('');
+    try {
+      await postServerCommand('/api/stop', 'Stop');
+      if (!(await waitForStop())) throw new Error('The server is still answering. See data/launcher.log.');
+      setPhase('stopped');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Stop failed');
+      setPhase('failed');
+    }
+  };
+
+  const busy = phase === 'restarting' || phase === 'stopping' || phase === 'stopped';
 
   return (
     <div className="space-y-6">
@@ -524,7 +552,7 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
           <Button
             variant="outline"
             size="sm"
-            disabled={!!isRecording || phase === 'restarting'}
+            disabled={!!isRecording || busy}
             onClick={() => setPhase('confirm')}
             data-testid="button-restart-server"
           >
@@ -532,7 +560,27 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
           </Button>
         )}
       </SettingItem>
-      {isRecording && <Warning>Stop the recording first — restarting would cut it off.</Warning>}
+      <SettingItem id="server-stop" layout="row">
+        {phase === 'confirm-stop' ? (
+          <div className="flex gap-2">
+            <Button variant="destructive" size="sm" onClick={stop} data-testid="button-stop-confirm">Stop now</Button>
+            <Button variant="outline" size="sm" onClick={() => setPhase('idle')}>Cancel</Button>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!isRecording || busy}
+            onClick={() => setPhase('confirm-stop')}
+            data-testid="button-stop-server"
+          >
+            {phase === 'stopping' ? 'Stopping…' : phase === 'stopped' ? 'Stopped' : 'Stop server'}
+          </Button>
+        )}
+      </SettingItem>
+      {isRecording && <Warning>Stop the recording first — restarting or stopping would cut it off.</Warning>}
+      {phase === 'confirm-stop' && <Note>Listener phones lose the translation. Rows on screen are autosaved; you will be offered Restore.</Note>}
+      {phase === 'stopped' && <Note>The server has stopped. Close this tab; click the CTT.AY icon to start again.</Note>}
       {phase === 'confirm' && <Note>The page reloads when the server is back (a few seconds, up to half a minute after an update). Rows on screen are autosaved; you will be offered Restore.</Note>}
       {phase === 'restarting' && <Note>Waiting for the server to come back…</Note>}
       {phase === 'failed' && <Warning>{error}</Warning>}

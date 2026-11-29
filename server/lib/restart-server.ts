@@ -37,6 +37,12 @@ export function planRestart(opts: { nodeEnv: string | undefined; port: number; c
   return { ok: true, script, args: ['-c', script, 'ctt-restart', String(opts.port), launcher] };
 }
 
+/** Why a stop (Settings → Advanced → Server) can't run, or null when it can. Same rule as restart: under `npm run dev` the terminal owns the server. */
+export function refuseStop(nodeEnv: string | undefined): RestartRefusal | null {
+  if (nodeEnv === 'production') return null;
+  return { ok: false, status: 409, error: 'Stop is only available when the server was started with the CTT.AY app (stop npm run dev in the terminal).' };
+}
+
 /** Spawns the detached hand-over; the caller answers the request and then exits the process. */
 export function startRestart(plan: RestartPlan, cwd: string): void {
   const child = spawn('/bin/bash', plan.args, { cwd, detached: true, stdio: 'ignore', env: process.env });

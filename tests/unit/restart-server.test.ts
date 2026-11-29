@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planRestart, hasRestartHeader } from '../../server/lib/restart-server.js';
+import { planRestart, refuseStop, hasRestartHeader } from '../../server/lib/restart-server.js';
 
 const base = { nodeEnv: 'production', port: 3000, cwd: '/app', exists: () => true };
 
@@ -28,6 +28,14 @@ describe('planRestart', () => {
     // Port and path travel as positional parameters, never inside the script text.
     expect(r.args.slice(3)).toEqual(['3000', '/app/scripts/launch.sh']);
     expect(r.script).not.toContain('/app');
+  });
+});
+
+describe('refuseStop', () => {
+  it('allows a stop only for the server the CTT.AY app started', () => {
+    expect(refuseStop('production')).toBeNull();
+    expect(refuseStop('development')).toMatchObject({ status: 409 });
+    expect(refuseStop(undefined)).toMatchObject({ status: 409 });
   });
 });
 

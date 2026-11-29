@@ -27,6 +27,18 @@ Always run `npm run check` after editing TypeScript files.
 
 ---
 
+## Live and development environments (`docs/two-environments.md`)
+
+Two folders on the operator's Mac: **live** (`../LiveTranslation-live`, branch `main`, port **3000**, started with the CTT.AY app) and **development** (this folder, branch `mac-local`, port **5002**, `npm run dev`). A service may be running on live while you work.
+
+- Never stop, restart, kill or reconfigure anything on port 3000, and never edit the live folder, unless the user asks and it is safe. Kill only processes you started yourself, by process id (no `pkill`/`killall`).
+- Live reads the glossary, corrections and Bible data from this folder's `data/`: changing them changes the live service. Ask first.
+- While live is running, don't load a second Whisper model (`eval:asr`, `draft:asr`, `asr-replay.ts`, an MLX recording) and don't change the microphone volume.
+- `scripts/claude-guard-live.py` (a PreToolUse hook in `.claude/settings.local.json`) blocks the above while port 3000 is in use. Don't work around it; tell the user.
+- Code reaches live only by a pull request into `main` and an update of the live folder, both on request.
+
+---
+
 ## Architecture
 
 ### Stack
@@ -569,6 +581,7 @@ interface AppSettings {
 | POST | `/api/sermon/transcript-md?session=<id>` | Sermon mode — write the English markdown transcript to `TRANSCRIPT_DIR` (text/plain body, loopback-only, session id `^[A-Za-z0-9_-]{1,64}$`) |
 | POST | `/api/sermon/glossary/add` | Sermon mode — append a term to the glossary CSV and/or the ASR corrections file (loopback-only) |
 | POST | `/api/restart` | Settings → Advanced → Server — the server hands over to a fresh one (detached shell waits for the port to free, then `scripts/launch.sh`, which rebuilds if the source is newer). Loopback-only **and** needs the `X-CTT-Restart: 1` header (a custom header forces a CORS preflight the server never grants, so another web page in the operator's browser cannot restart it); 409 unless `NODE_ENV=production` (not under `npm run dev`); the page refuses while recording and reloads when `/api/asr-debug/status` answers again. `server/lib/restart-server.ts` |
+| POST | `/api/stop` | Settings → Advanced → Server → Stop server — ends the MLX worker and the server process, freeing their memory; the CTT.AY app starts it again. Same guards as `/api/restart` (loopback, `X-CTT-Restart: 1`, production only, page refuses while recording) |
 | GET / PUT | `/api/mac/input-volume` | macOS system input volume 0-100 via osascript (loopback-only; `{supported:false}` off macOS or on a device without gain) |
 
 WebSocket: `ws://host/ws/transcribe` — binary PCM16 frames + JSON control messages (`start`, `stop`, `config`). Listener mode: `ws://host/ws/sermon-broadcast` (operator publish + `config`) and `ws://host/ws/sermon-listen` (listener receive, `setLanguage`) — see "Listener mode" and "Listener languages" above.

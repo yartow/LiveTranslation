@@ -11,7 +11,7 @@ import {
 } from './lib/openai';
 import { correctAndTranslateWithClaude, retroactiveCorrectionWithClaude } from './lib/anthropic';
 import { correctAndTranslateWithOllama, retroactiveCorrectionWithOllama, isValidOllamaBaseUrl, DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL } from './lib/ollama';
-import { transcribeWithMlx } from './lib/mlx-whisper';
+import { transcribeWithMlx, shutdownMlxWorker } from './lib/mlx-whisper';
 import { isAsrArtifact, stripAsrArtifacts } from './lib/asr-artifacts';
 import { translateSegments, type TranslateItemResult, type SermonTranslationProvider } from './lib/sermon-translate';
 import { parseSermonItems } from './lib/sermon-items';
@@ -22,7 +22,7 @@ import { fetchSongLyrics, AllSongsError } from './lib/allsongs';
 import { applyLearnedCorrections } from './lib/asr-corrections';
 import { getInputVolume, setInputVolume, isValidInputVolume } from './lib/mac-input-volume';
 import { isOperatorRequest, isLoopbackAddress } from './lib/loopback';
-import { planRestart, startRestart, hasRestartHeader } from './lib/restart-server';
+import { planRestart, startRestart, refuseStop, hasRestartHeader } from './lib/restart-server';
 import { getGlossaryStatus, reloadGlossary } from './lib/glossary-store';
 import { isSafeGlossaryName } from './lib/glossary-file';
 import { archiveEnabled, getCurrentArchiveDir } from './lib/chunk-transcription';
@@ -494,6 +494,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ ok: true });
     res.once('finish', () => {
       startRestart(plan, process.cwd());
+      setTimeout(() => process.exit(0), 150);
+    });
+  });
+
+  // Stop (same page). Same guards as restart; nothing starts a new server, the CTT.AY app does that.
+  app.post('/api/stop', rateLimiter, (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) {
+      return res.status(403).json({ error: 'Only available from the operator machine' });
+    }
+    if (!hasRestartHeader(req.headers)) {
+      return res.status(403).json({ error: 'Missing restart header' });
+    }
+    const refusal = refuseStop(process.env.NODE_ENV);
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error });
+    res.json({ ok: true });
+    res.once('finish', () => {
+      shutdownMlxWorker();
       setTimeout(() => process.exit(0), 150);
     });
   });
