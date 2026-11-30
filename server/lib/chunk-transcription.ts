@@ -10,11 +10,14 @@ import { transcribeGuarded, wavDurationSecs } from './whisper-guard';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { writeFile, unlink, appendFile } from 'fs/promises';
-import { existsSync, mkdirSync } from 'fs';
+import { existsSync, mkdirSync, appendFileSync } from 'fs';
 import { randomUUID } from 'crypto';
 import ffmpeg from 'fluent-ffmpeg';
 import { Semaphore } from './semaphore';
 import { machineMonitor, type ChunkBacklog } from './machine-monitor';
+import { DATA_DIR } from './app-root';
+import { isOperatorRequest } from './loopback';
+import type { IncomingMessage } from 'http';
 
 type TranslationProvider = 'openai' | 'claude' | 'ollama' | 'none';
 type TranscriptionEngine = 'openai' | 'mlx';
@@ -51,8 +54,13 @@ interface ChunkSession {
   // In-flight processChunk() calls, so 'stop' can wait for them to finish
   // and flush before acking — see the 'stop' handler below.
   pendingChunkPromises: Set<Promise<void>>;
-  // Per-recording folder for the ASR_DEBUG_DIR archive; null when disabled.
+  // This recording's archive folder; null while nothing is being saved.
   archiveDir: string | null;
+  // One key per recording, so switching saving off and on again keeps the same folder.
+  archiveKey?: string;
+  // The start message without API keys, written to starts.jsonl when a folder is first opened.
+  startLine?: string;
+  startLogged?: boolean;
   // chunk_meta messages from the client, keyed by chunk index (arrive just ahead of the audio frame).
   chunkMeta: Map<number, Record<string, unknown>>;
 }
@@ -128,41 +136,108 @@ const whisperSemaphore = new Semaphore(3);
 // so cap concurrency at 1 to avoid extra queueing jitter.
 const mlxSemaphore = new Semaphore(1);
 
-// ASR_DEBUG_DIR=<dir> records each recording as a folder <dir>/<timestamp>-<id>/:
+// The session archive records each recording as a folder <root>/<timestamp>-<id>/:
 //   <idx>.wav + <idx>.json        every chunk sent to Whisper (+ raw/stripped/corrected text, worker diag, timings)
 //   discarded-<startSample>.wav/.json   audio the browser's speech gate rejected (never transcribed)
 //   telemetry.jsonl               per-frame level / noise floor / VAD / gate timeline from the browser
 //   starts.jsonl, client.json     the session's start messages (API keys removed) and browser audio config
 //   devices.jsonl                 each microphone switch during the recording (label + sample position)
+//   archive.jsonl                 when saving was switched on and off
 //   transcript.json              on-screen segments, posted by the sermon page (see routes.ts)
-// `scripts/asr-session-audio.ts` joins the WAVs into one full.wav. Off by default.
+// `scripts/asr-session-audio.ts` joins the WAVs into one full.wav. Off unless the operator switches
+// "Save recording" on in the sermon page (<root> = data/asr-debug), or ASR_DEBUG_DIR=<root> is set,
+// which forces it on for every recording (`npm run dev:record`).
 const ASR_DEBUG_DIR = process.env.ASR_DEBUG_DIR || '';
 const archiveDirs = new Map<string, string>();
+// The folder the page's extras (translations, edits, transcript snapshot) go to. It stays set after
+// Stop, because those arrive late, and is cleared when saving is switched off.
 let currentArchiveDir: string | null = null;
 
-export function archiveEnabled(): boolean { return !!ASR_DEBUG_DIR; }
+export function archiveForced(): boolean { return !!ASR_DEBUG_DIR; }
+export function archiveEnabled(): boolean { return currentArchiveDir !== null; }
 /** The most recently opened archive folder — the one a transcript snapshot belongs to. */
 export function getCurrentArchiveDir(): string | null { return currentArchiveDir; }
 
+/** Stops taking page extras, unless a running recording is still being saved (or saving is forced). */
+export function releaseArchiveDir(): void {
+  if (archiveForced()) return;
+  const open = Array.from(activeSessions.values()).map(s => s.archiveDir).filter((d): d is string => !!d);
+  currentArchiveDir = open.pop() ?? null;
+}
+
 // One folder per recording (the client's archiveId), so a mid-recording WebSocket reconnect —
 // which sends a fresh 'start' — keeps writing into the same folder.
-function resolveArchiveDir(archiveId?: unknown): string | null {
-  if (!ASR_DEBUG_DIR) return null;
-  const id = typeof archiveId === 'string' ? archiveId.replace(/[^a-z0-9]/gi, '').slice(0, 16) : '';
-  const key = id || randomUUID();
+function resolveArchiveDir(key: string): string | null {
   let dir = archiveDirs.get(key);
   if (!dir) {
-    dir = join(ASR_DEBUG_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}${id ? `-${id}` : ''}`);
-    try {
-      mkdirSync(dir, { recursive: true });
-    } catch (err) {
-      console.warn('ASR_DEBUG_DIR unusable — archive disabled:', err);
-      return null;
-    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const id = key.startsWith('anon-') ? '' : `-${key}`;
+    dir = join(ASR_DEBUG_DIR || join(DATA_DIR, 'asr-debug'), `${stamp}${id}`);
     archiveDirs.set(key, dir);
+  }
+  try {
+    mkdirSync(dir, { recursive: true });
+    // Written at once, not just created: an existing folder that can't be written to must be reported too.
+    appendFileSync(join(dir, 'archive.jsonl'), archiveRow(true));
+  } catch (err) {
+    console.warn('Session archive folder unusable — not saving:', err);
+    return null;
   }
   currentArchiveDir = dir;
   return dir;
+}
+
+function archiveRow(on: boolean): string {
+  return JSON.stringify({ at: new Date().toISOString(), on }) + '\n';
+}
+
+function archiveKeyFor(archiveId: unknown): string {
+  const id = typeof archiveId === 'string' ? archiveId.replace(/[^a-z0-9]/gi, '').slice(0, 16) : '';
+  return id || `anon-${randomUUID()}`;
+}
+
+/** Why a recording that should be saved is not: another device asked, or the folder / a file could not be written. */
+export type ArchiveProblem = 'remote' | 'folder' | 'write';
+
+function sendArchiveState(
+  session: ChunkSession,
+  type: 'ready' | 'archive_state',
+  problem: ArchiveProblem | null,
+  showDir = true,
+): void {
+  if (session.clientWs.readyState !== WsWebSocket.OPEN) return;
+  session.clientWs.send(JSON.stringify({
+    type, archive: !!session.archiveDir, dir: showDir ? session.archiveDir : null, forced: archiveForced(), problem,
+  }));
+}
+
+/** Audio that should have been saved could not be: stop pretending (unless forced) and tell the operator. */
+function reportWriteFailure(session: ChunkSession, dir: string, err: unknown): void {
+  if (session.archiveDir !== dir) return; // already reported, or switched off meanwhile
+  console.warn('Session archive: could not write audio —', err);
+  if (!archiveForced()) setSessionArchive(session, false);
+  sendArchiveState(session, 'archive_state', 'write', false);
+}
+
+/** Switches saving on or off for one recording; takes effect from the next chunk that arrives. */
+function setSessionArchive(session: ChunkSession, on: boolean): void {
+  if (on && !session.archiveDir) {
+    const dir = resolveArchiveDir(session.archiveKey!);
+    if (!dir) return;
+    session.archiveDir = dir;
+    machineMonitor.register(session, dir, () => backlogOf(session));
+    if (!session.startLogged && session.startLine) {
+      session.startLogged = true;
+      appendFile(join(dir, 'starts.jsonl'), session.startLine).catch(() => {});
+    }
+  } else if (!on) {
+    if (session.archiveDir) {
+      appendFile(join(session.archiveDir, 'archive.jsonl'), archiveRow(false)).catch(() => {});
+      machineMonitor.unregister(session);
+      session.archiveDir = null;
+    }
+    releaseArchiveDir();
+  }
 }
 
 // Reports what the MLX worker dropped or left uncovered, so a lost stretch of
@@ -319,9 +394,11 @@ function deliverEmpty(session: ChunkSession, chunkIndex: number, correctedText =
   deliverInOrder(session);
 }
 
-// The ASR_DEBUG_DIR record of one chunk: `record` is filled in as the pipeline
-// progresses, `write()` flushes it to <idx>.json (a no-op when the archive is off).
+// The archive record of one chunk: `record` is filled in as the pipeline progresses, `write()`
+// flushes it to <idx>.json (a no-op when nothing was being saved as the chunk arrived).
 interface ChunkArchive {
+  /** The folder as the chunk arrived: switching saving off later must not leave a WAV without its JSON. */
+  dir: string | null;
   record: Record<string, unknown>;
   write(): Promise<void>;
 }
@@ -329,14 +406,16 @@ interface ChunkArchive {
 function openChunkArchive(session: ChunkSession, chunkIndex: number, audioBuffer: Buffer, isWav: boolean): ChunkArchive {
   const record: Record<string, unknown> = { chunkIndex, bytes: audioBuffer.length, receivedAt: new Date().toISOString(), meta: session.chunkMeta.get(chunkIndex) ?? null };
   session.chunkMeta.delete(chunkIndex);
-  if (session.archiveDir) {
+  const dir = session.archiveDir;
+  if (dir) {
     // Written up front so the audio survives even if transcription crashes.
-    writeFile(join(session.archiveDir, `${chunkIndex}.${isWav ? 'wav' : 'webm'}`), audioBuffer).catch(() => {});
+    writeFile(join(dir, `${chunkIndex}.${isWav ? 'wav' : 'webm'}`), audioBuffer).catch((err) => reportWriteFailure(session, dir, err));
   }
   return {
+    dir,
     record,
-    write: () => session.archiveDir
-      ? writeFile(join(session.archiveDir, `${chunkIndex}.json`), JSON.stringify(record, null, 2)).catch(() => {})
+    write: () => dir
+      ? writeFile(join(dir, `${chunkIndex}.json`), JSON.stringify(record, null, 2)).catch(() => {})
       : Promise.resolve(),
   };
 }
@@ -597,7 +676,7 @@ export async function processChunk(
       correctedText, translatedText,
       lowWords: selectLowConfidenceWords(uncertainWords),
       // A chunk finished early can wait behind a slower earlier one — record when it actually left.
-      onDelivered: session.archiveDir ? () => { archive.record.deliveredAt = new Date().toISOString(); void archive.write(); } : undefined,
+      onDelivered: archive.dir ? () => { archive.record.deliveredAt = new Date().toISOString(); void archive.write(); } : undefined,
     });
     deliverInOrder(session);
 
@@ -624,9 +703,18 @@ export async function processChunk(
 }
 
 export function setupChunkTranscriptionWebSocket(wss: WebSocketServer): void {
-  wss.on('connection', (clientWs: WsWebSocket) => {
+  wss.on('connection', (clientWs: WsWebSocket, req?: IncomingMessage) => {
     console.log('Client connected for chunk-based transcription');
     let session: ChunkSession | null = null;
+    // Saving writes to this machine's disk, so only the operator's own machine may switch it on.
+    const mayArchive = isOperatorRequest(req?.socket.remoteAddress);
+    // Applies the page's wish (or the forced setting) and answers with what is really happening.
+    const applyArchive = (target: ChunkSession, requested: boolean, type: 'ready' | 'archive_state') => {
+      const wanted = archiveForced() || requested;
+      setSessionArchive(target, archiveForced() || (requested && mayArchive));
+      const problem = wanted && !target.archiveDir ? (archiveForced() || mayArchive ? 'folder' : 'remote') : null;
+      sendArchiveState(target, type, problem, mayArchive);
+    };
 
     clientWs.on('message', (data: Buffer | string, isBinary: boolean) => {
       try {
@@ -657,18 +745,25 @@ export function setupChunkTranscriptionWebSocket(wss: WebSocketServer): void {
               pendingResults: new Map(),
               abortController: new AbortController(),
               pendingChunkPromises: new Set(),
-              archiveDir: resolveArchiveDir(message.archiveId),
+              archiveDir: null,
+              archiveKey: archiveKeyFor(message.archiveId),
               chunkMeta: new Map(),
             };
+            // API keys are never written to disk.
+            const safe = { ...message, openaiApiKey: undefined, anthropicApiKey: undefined };
+            session.startLine = JSON.stringify({ at: new Date().toISOString(), ...safe }) + '\n';
             activeSessions.set(clientWs, session);
-            if (session.archiveDir) {
-              const started = session;
-              machineMonitor.register(started, session.archiveDir, () => backlogOf(started));
-              // API keys are never written to disk.
-              const safe = { ...message, openaiApiKey: undefined, anthropicApiKey: undefined };
-              appendFile(join(session.archiveDir, 'starts.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...safe }) + '\n').catch(() => {});
-            }
-            clientWs.send(JSON.stringify({ type: 'ready', archive: !!session.archiveDir }));
+            // A reconnect whose old socket the server has not noticed dying: it must not keep the folder open.
+            activeSessions.forEach((other, ws) => {
+              if (ws !== clientWs && other.archiveKey === session!.archiveKey) {
+                machineMonitor.unregister(other);
+                other.archiveDir = null;
+              }
+            });
+            applyArchive(session, message.archive === true, 'ready');
+
+          } else if (message.type === 'archive') {
+            if (session) applyArchive(session, message.on === true, 'archive_state');
 
           } else if (message.type === 'config') {
             if (session) {

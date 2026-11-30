@@ -18,7 +18,7 @@ npm run check        # TypeScript type-check (tsc --noEmit)
 npm test             # Unit + integration tests (Vitest)
 npm run test:regression  # Regression test suite
 npm run db:push      # Push Drizzle schema to Neon PostgreSQL
-npm run dev:record   # Dev server + session archive (ASR_DEBUG_DIR=data/asr-debug), see "Audio capture & hallucination handling"
+npm run dev:record   # Dev server with the session archive forced on (ASR_DEBUG_DIR=data/asr-debug; otherwise the sermon toolbar switch), see "Audio capture & hallucination handling"
 npm run edits:asr -- <session folder>   # What the human changed vs the ASR text, see "Learning from the human's edits"
 npm run eval:translate -- [fixture] --run openai --run claude   # Score translation against your corrected English, see "Evaluating translation changes"
 ```
@@ -373,11 +373,24 @@ Wrong transcriptions and caption hallucinations ("Muziek", "TV Gelderland 2021",
   guard, a glossary in the prompt measured neutral-to-slightly-positive; without it,
   it doubled the error rate.
 - **More archive files** (same folder, `server/lib/session-archive.ts`, all no-ops when the archive is off, never throw, never contain API keys): `translations.jsonl` (also holds the listener-language translations, told apart by their `lang` field — see "Listener languages"; every sermon translate item: source, before/after context, provider/model, latency, result or error, glossary warnings, scripture verdict — written through `translateSegments`' `deps.log`), `edits.jsonl` (each human edit as `{t,id,type,field,prev,next}`, batched every 5 s and on page hide via `POST /api/asr-debug/edit-log`, so reverted edits and the last minute are kept) and `client-errors.jsonl` (browser errors/warnings with API-key-shaped tokens redacted, `client-log.ts` → `POST /api/asr-debug/client-log`). The two POST routes are operator-only (loopback) and re-serialise each line so the files stay valid JSONL.
-- **Load logs — was the machine overloaded?** (`dev:record` only; all carry the wall clock `w` like `telemetry.jsonl`.) `machine.jsonl` (`server/lib/machine-monitor.ts`, started/stopped with each archived session, one row per session folder every 5 s): CPU %, load, free memory (+ macOS `memorystatus_level`), Node RSS and event-loop delay, the MLX worker (pid, current CPU %, RSS, busy/queued, `ready`, spawn count), the 6 busiest processes (**current** CPU from the change in `ps` cumulative TIME between samples — macOS's `pcpu` is a slowly decaying average and would blame yesterday's work; the first sample falls back to it, `topBasis` says which), the chunk backlog (in flight, waiting for an earlier chunk, oldest age) and, every 30 s, power source/battery, Low Power Mode and the thermal `CPU_Speed_Limit` (`pmset`). `browser.jsonl` (`client/src/lib/sermon/perf-monitor.ts`, sent as `{type:'perf'}` on the chunk socket only when the server said `archive: true`): long tasks and the worst lateness of a 1 s timer per 5 s window (not counted for a hidden tab, whose timers the browser throttles), JS heap. Each chunk's `<idx>.json` gains `slotWaitMs` (queued for the Whisper slot), `attempts[].decodeSecs` (the worker's own decode time), per-segment `temperature` in the diag (> 0 = temperature fallback = a slow re-decode) and `aborted: true` when the server gave up on it (drain timeout after Stop, socket closed) — which `timeline.txt` shows as `ABORTED-NOT-TRANSCRIBED` instead of `NO-TEXT` (Whisper heard nothing). `asr-session-audio.ts` appends a per-minute table (CPU, load, memory, worker, busiest process, queue, decode, lateness, page stalls, audio-frame gap) with flags like `BATTERY`, `THROTTLED-70%`, `LOW-MEMORY`, `CPU-SATURATED`, `PAGE-STALLED`, `DECODE-RETRIES-n`, `BEHIND-172s`, `WORKER-LOADING` (`scripts/lib/load-summary.ts`). The MLX worker runs at `nice 10` (`MLX_NICE`) so a long decode cannot starve Chrome or Typinator.
-- **Chasing a lost stretch of speech** (`npm run dev:record`, = `ASR_DEBUG_DIR=data/asr-debug`):
-  records each recording into `data/asr-debug/<timestamp>-<id>/` (gitignored via `data/*`) —
-  the server tells the client (`ready.archive`), so there is no client setting and no extra
-  traffic when it's off. Contents: `<idx>.wav/.json` per chunk sent to Whisper (raw / stripped /
+- **Load logs — was the machine overloaded?** (only while saving; all carry the wall clock `w` like `telemetry.jsonl`.) `machine.jsonl` (`server/lib/machine-monitor.ts`, started/stopped with each archived session, one row per session folder every 5 s): CPU %, load, free memory (+ macOS `memorystatus_level`), Node RSS and event-loop delay, the MLX worker (pid, current CPU %, RSS, busy/queued, `ready`, spawn count), the 6 busiest processes (**current** CPU from the change in `ps` cumulative TIME between samples — macOS's `pcpu` is a slowly decaying average and would blame yesterday's work; the first sample falls back to it, `topBasis` says which), the chunk backlog (in flight, waiting for an earlier chunk, oldest age) and, every 30 s, power source/battery, Low Power Mode and the thermal `CPU_Speed_Limit` (`pmset`). `browser.jsonl` (`client/src/lib/sermon/perf-monitor.ts`, sent as `{type:'perf'}` on the chunk socket only when the server said `archive: true`): long tasks and the worst lateness of a 1 s timer per 5 s window (not counted for a hidden tab, whose timers the browser throttles), JS heap. Each chunk's `<idx>.json` gains `slotWaitMs` (queued for the Whisper slot), `attempts[].decodeSecs` (the worker's own decode time), per-segment `temperature` in the diag (> 0 = temperature fallback = a slow re-decode) and `aborted: true` when the server gave up on it (drain timeout after Stop, socket closed) — which `timeline.txt` shows as `ABORTED-NOT-TRANSCRIBED` instead of `NO-TEXT` (Whisper heard nothing). `asr-session-audio.ts` appends a per-minute table (CPU, load, memory, worker, busiest process, queue, decode, lateness, page stalls, audio-frame gap) with flags like `BATTERY`, `THROTTLED-70%`, `LOW-MEMORY`, `CPU-SATURATED`, `PAGE-STALLED`, `DECODE-RETRIES-n`, `BEHIND-172s`, `WORKER-LOADING` (`scripts/lib/load-summary.ts`). The MLX worker runs at `nice 10` (`MLX_NICE`) so a long decode cannot starve Chrome or Typinator.
+- **Chasing a lost stretch of speech** — the **session archive**: the sermon toolbar's **Saving recording /
+  Not saving** switch (setting `sermonSaveRecording`, default off, also under Settings → Timing & recording) records
+  each recording into `data/asr-debug/<timestamp>-<id>/` (gitignored via `data/*`; ~150 MB per hour). It can be
+  switched during a recording: the client sends `{type:'archive', on}` (or `archive` in `start`), the server opens/closes
+  the folder from the next chunk on (the block in progress is included), answers `archive_state {archive, dir, forced}`,
+  and logs the switches in `archive.jsonl`; off and on again keeps the same folder (the off stretch is a GAP in the
+  timeline). Only the operator's machine may switch it on (`isOperatorRequest`). Switching off sends a last transcript
+  snapshot first, and between recordings `POST /api/asr-debug/close` stops late extras landing in the old folder
+  (`useSaveRecordingSwitch`). Rows typed or edited while saving was off are still in `transcript.json` (it is the whole
+  page). `npm run dev:record` (= `ASR_DEBUG_DIR=data/asr-debug`) forces it on for every recording and locks the switch.
+  The server's answer drives the client: when a recording should be saved and isn't (`problem`: `remote` — asked
+  from another device, `folder` — can't be written, `write` — writing audio failed, e.g. disk full), the button turns
+  amber **NOT saved!** with a toast; clicking it off and on retries. Only this page's own recording makes it post
+  edits, errors and transcript snapshots, and `saveTranscriptSnapshot` (`session-archive.ts`) never replaces a
+  folder's `transcript.json` with one from another page session. `/api/asr-debug/transcript` is operator-only and the
+  status route hides the folder path from other devices. `chunk_meta` is sent as soon as saving is *asked for*
+  (before the answer, and across a reconnect), or saved audio can't be placed in time. Contents: `<idx>.wav/.json` per chunk sent to Whisper (raw / stripped /
   corrected text, guard retry, the MLX worker's `diag` — every Whisper segment with
   compression ratio / logprob / no_speech_prob, why our post-filter dropped it, spans >2 s no
   kept segment covers — plus `transcribedAt/correctedAt/deliveredAt` and the client's
@@ -463,6 +476,9 @@ npm run edits:asr -- data/asr-debug/<session folder>      # = npx tsx scripts/as
 Output: a summary + recurring substitutions on stdout, the full list in `<session>/edits.md` (timestamp, segment, context, ASR vs edited text).
 
 - **Method**: original = chunk texts in time order with the ingest buffer's own `dedupeOverlap`; edited = segments' `sourceText` in index order. Both are normalised with `normalizeForScoring` (`tests/lib/wer.ts`, incl. `spelling-variants.txt`) per word, then aligned with a Myers diff. So segment boundaries, sentence splitting, punctuation and spelling-only changes are invisible; only changed words are. A stretch >40 words on either side is reported as "unexplained" (a chunk never shown, a deleted block, a stale snapshot) and left out of the statistics.
+- **Partly saved recordings**: `transcript.json` is the whole page, so `rowsInRecording` (`edit-align.ts`, used by
+  this script, `build-asr-fixtures.ts` and `asr-confidence-check.ts`) first drops each stretch of > 40 words in rows
+  that share almost no word triples with the ASR text (saving off, or an earlier recording) and says how many.
 - **Limits**: `transcript.json` is a snapshot — posted every 60 s while recording and ~4 s after stop (`SermonMode.tsx`'s `postTranscriptSnapshot`) — so later edits are missing (the script warns when the snapshot is older than the last delivered chunk). Only the final text exists: an edit that was reverted leaves no trace, and there's no per-segment "edited" flag (`lastSourceChangeAt` moves on any source change).
 - **Turning findings into improvements**: a substitution that recurs → a glossary row (`glossary-file.ts`'s CSV; the `Bijbelboek` category for book-name spellings) or a *Vocabulary hints* line (`theologicalGlossary`, the only list Whisper and the per-chunk correction see). Check by ear before trusting either side (`asr-session-audio.ts` → `full.wav`), and measure a change with `eval:asr` / `asr-compare.ts --score` — don't tune by feel. Add to `spelling-variants.txt` only genuine spelling equivalents, never an edit that fixes a real mishearing.
 
@@ -534,6 +550,7 @@ interface AppSettings {
   sermonCorrectionProvider: 'openai' | 'claude' | 'ollama';
   sermonAsrCorrection: boolean;           // false = skip the per-chunk LLM correction pass
   sermonAutoTranslate: boolean;
+  sermonSaveRecording: boolean;           // "Save recording" switch, default false — see "Chasing a lost stretch of speech"
   sermonBackTranslationCheck: boolean;    // translate results back to Dutch and flag drift (default false)
   sermonBackTranslationThreshold: number; // 0.05-0.6, default 0.2
   sermonServiceContext: ServiceContext;   // sessionStorage: { title, passages, terms, notes } — "Today's service"
@@ -576,7 +593,9 @@ interface AppSettings {
 | POST | `/api/sermon/glossary/reload` | Sermon mode — force a fresh read+parse of the glossary files |
 | GET | `/api/dev-config` | Dev mode only (403 in production) — returns `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`ESV_API_KEY` from `.env` so the client can auto-fill Settings (`useDevKeyAutofill`, run by both Sermon and Live pages) |
 | GET | `/api/lan-address` | Listener mode — the MBP's non-internal LAN IPv4 address(es) + port, for the "Listeners" popover |
-| POST | `/api/asr-debug/edit-log`, `/api/asr-debug/client-log` | Session archive — append JSON lines to `edits.jsonl` / `client-errors.jsonl` (loopback-only, 404 unless `ASR_DEBUG_DIR` is set and a recording opened a folder) |
+| POST | `/api/asr-debug/edit-log`, `/api/asr-debug/client-log` | Session archive — append JSON lines to `edits.jsonl` / `client-errors.jsonl` (loopback-only, 404 unless a recording opened a folder and saving is still on) |
+| GET / POST | `/api/asr-debug/status`, `/api/asr-debug/close` | Whether page extras are being taken (`{enabled, dir, forced}`; `dir` only for the operator) / stop taking them after "Save recording" was switched off (loopback-only; a folder still being recorded into stays open) |
+| POST | `/api/asr-debug/transcript` | Session archive — the page's segments to `transcript.json` (loopback-only; 409 for another page session's folder) |
 | GET | `/api/lyrics?url=<AllSongs link>` | Sermon mode "Add lyrics" — one song from AllSongs (+ its English version), loopback-only, see "Song lyrics" |
 | POST | `/api/sermon/transcript-md?session=<id>` | Sermon mode — write the English markdown transcript to `TRANSCRIPT_DIR` (text/plain body, loopback-only, session id `^[A-Za-z0-9_-]{1,64}$`) |
 | POST | `/api/sermon/glossary/add` | Sermon mode — append a term to the glossary CSV and/or the ASR corrections file (loopback-only) |

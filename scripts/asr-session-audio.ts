@@ -112,7 +112,7 @@ function main() {
 
   for (const p of pieces) {
     if (p.startSample > cursor + RATE * 0.05) {
-      lines.push(`[${mmss(cursor)}-${mmss(p.startSample)}] GAP      ${((p.startSample - cursor) / RATE).toFixed(1)}s of audio never reached the archive (connection down?)`);
+      lines.push(`[${mmss(cursor)}-${mmss(p.startSample)}] GAP      ${((p.startSample - cursor) / RATE).toFixed(1)}s of audio not in the archive (saving switched off, or connection down?)`);
       gapSamples += p.startSample - cursor;
     }
     full.set(p.samples, p.startSample);

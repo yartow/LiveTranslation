@@ -23,7 +23,7 @@ import { join, basename } from 'path';
 import { spawnSync } from 'child_process';
 import { computeWER, normalizeForScoring, parseAliases } from '../tests/lib/wer';
 import {
-  loadChunks, originalWords, editedWords, tokenize, render, myers, hunksFrom, editedTimes, planWindows, indexRange,
+  loadChunks, originalWords, editedWords, rowsInRecording, leftOutNote, tokenize, render, myers, hunksFrom, editedTimes, planWindows, indexRange,
   type Stage,
 } from './lib/edit-align';
 
@@ -58,7 +58,9 @@ function main() {
   if (!chunks.length) { console.error(`no chunk json files in ${dir}`); process.exit(1); }
   const snap = JSON.parse(readFileSync(tPath, 'utf8'));
   const a = tokenize(originalWords(chunks), score);
-  const b = tokenize(editedWords(snap.segments), score);
+  const { kept, left } = rowsInRecording(snap.segments as Array<{ index: number; sourceText: string; lyrics?: unknown }>, a, score);
+  if (left.rows) console.warn(leftOutNote(left));
+  const b = tokenize(editedWords(kept), score);
   const ops = myers(a.map(t => t.norm), b.map(t => t.norm));
   const times = editedTimes(ops, a, b.length);
   const aTimes = a.map(t => t.time);

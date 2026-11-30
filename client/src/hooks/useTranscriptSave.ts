@@ -47,8 +47,10 @@ export function useTranscriptSave(opts: {
   isRecording: boolean;
   serviceContext: ServiceContext;
   toast: Toast;
+  /** Set when the recording was saved to disk: its folder is named in the same toast (only one shows at a time). */
+  savedRecordingRef?: React.MutableRefObject<string | null>;
 }): { saveNow: () => void } {
-  const { state, stateRef, isRecording, toast } = opts;
+  const { state, stateRef, isRecording, toast, savedRecordingRef } = opts;
   const serviceRef = useLatest(opts.serviceContext);
   const toastRef = useLatest(toast);
   // The day the service started, so a file saved after midnight still carries the service's date.
@@ -89,17 +91,23 @@ export function useTranscriptSave(opts: {
     if (!wasRecordingRef.current) return;
     wasRecordingRef.current = false;
     stoppedOnceRef.current = true;
+    const folder = savedRecordingRef?.current ?? null;
+    if (savedRecordingRef) savedRecordingRef.current = null;
+    const recording = folder ? `Recording saved: ${folder}` : '';
     save(true).then(
-      file => { if (file) toastRef.current({ title: 'Transcript saved', description: file }); },
+      file => {
+        if (file) toastRef.current({ title: 'Transcript saved', description: recording ? `${file} — ${recording}` : file });
+        else if (recording) toastRef.current({ title: 'Recording saved', description: folder });
+      },
       err => toastRef.current({
         title: 'Transcript not saved',
-        description: err instanceof Error ? err.message : 'Could not write the markdown file',
+        description: [err instanceof Error ? err.message : 'Could not write the markdown file', recording].filter(Boolean).join(' — '),
         variant: 'destructive',
       }),
     );
     const late = setTimeout(saveQuietly, AFTER_STOP_MS);
     return () => clearTimeout(late);
-  }, [isRecording, save, saveQuietly, toastRef]);
+  }, [isRecording, save, saveQuietly, toastRef, savedRecordingRef]);
 
   // Edits made after a stop update the same file.
   useEffect(() => {

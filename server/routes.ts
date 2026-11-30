@@ -25,8 +25,8 @@ import { isOperatorRequest, isLoopbackAddress } from './lib/loopback';
 import { planRestart, startRestart, refuseStop, hasRestartHeader } from './lib/restart-server';
 import { getGlossaryStatus, reloadGlossary } from './lib/glossary-store';
 import { isSafeGlossaryName } from './lib/glossary-file';
-import { archiveEnabled, getCurrentArchiveDir } from './lib/chunk-transcription';
-import { appendToArchive, logTranslation } from './lib/session-archive';
+import { archiveEnabled, archiveForced, getCurrentArchiveDir, releaseArchiveDir } from './lib/chunk-transcription';
+import { appendToArchive, logTranslation, saveTranscriptSnapshot } from './lib/session-archive';
 import { join as joinPath } from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -559,22 +559,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Session archive (ASR_DEBUG_DIR — see server/lib/chunk-transcription.ts). The sermon page
+  // Session archive (see server/lib/chunk-transcription.ts). The sermon page
   // asks whether it is on, then posts its on-screen segments so a transcript gap can be traced
   // to the stage that lost it. text/plain because the global JSON parser caps bodies at 100 KB,
   // which a whole sermon's segments exceed.
-  app.get('/api/asr-debug/status', (_req, res) => {
-    res.json({ enabled: archiveEnabled(), dir: getCurrentArchiveDir() });
+  app.get('/api/asr-debug/status', (req, res) => {
+    // The folder path is the operator's business; the rest tells a page whether it may post.
+    const dir = isOperatorRequest(req.socket.remoteAddress) ? getCurrentArchiveDir() : null;
+    res.json({ enabled: archiveEnabled(), dir, forced: archiveForced() });
   });
 
-  app.post('/api/asr-debug/transcript', express.text({ type: '*/*', limit: '20mb' }), (req, res) => {
+  // "Save recording" switched off between recordings: later translations and edits must not land in the last folder.
+  app.post('/api/asr-debug/close', (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available to the operator' });
+    releaseArchiveDir();
+    res.json({ enabled: archiveEnabled() });
+  });
+
+  app.post('/api/asr-debug/transcript', express.text({ type: '*/*', limit: '20mb' }), async (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available to the operator' });
     const dir = getCurrentArchiveDir();
     if (!archiveEnabled() || !dir) return res.status(404).json({ error: 'archive not active' });
     if (typeof req.body !== 'string' || !req.body) return res.status(400).json({ error: 'empty body' });
-    fs.writeFile(joinPath(dir, 'transcript.json'), req.body, (err) => {
-      if (err) return res.status(500).json({ error: 'write failed' });
+    try {
+      const result = await saveTranscriptSnapshot(dir, req.body);
+      if (result === 'invalid') return res.status(400).json({ error: 'not a transcript snapshot' });
+      if (result === 'other-page') return res.status(409).json({ error: 'this folder holds another page\'s transcript' });
       res.json({ ok: true });
-    });
+    } catch {
+      res.status(500).json({ error: 'write failed' });
+    }
   });
 
   // Session archive extras: the page batches the operator's edits and its own errors and posts

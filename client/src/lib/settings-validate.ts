@@ -66,6 +66,7 @@ export function sanitizeSettings(merged: AppSettings, defaults: AppSettings): Ap
   }
   s.sermonAsrCorrection = boolOr(s.sermonAsrCorrection, defaults.sermonAsrCorrection);
   s.sermonAutoTranslate = boolOr(s.sermonAutoTranslate, defaults.sermonAutoTranslate);
+  s.sermonSaveRecording = boolOr(s.sermonSaveRecording, defaults.sermonSaveRecording);
   s.sermonBackTranslationCheck = boolOr(s.sermonBackTranslationCheck, defaults.sermonBackTranslationCheck);
   s.sermonTextSize = clampTextSize(s.sermonTextSize);
   s.sermonCollapsedColumn = oneOf(s.sermonCollapsedColumn, COLLAPSED_COLUMNS, defaults.sermonCollapsedColumn);

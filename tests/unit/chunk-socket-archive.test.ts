@@ -3,7 +3,7 @@
 // provider is involved.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'http';
-import { mkdtempSync, rmSync, readdirSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -80,6 +80,13 @@ describe('chunk socket: session archive', () => {
     await waitFor(() => !machine.machineMonitor.isRunning());
   });
 
+  it('stays on when forced by ASR_DEBUG_DIR, whatever the page says', async () => {
+    const { ws, received } = await startRecording('forced');
+    ws.send(JSON.stringify({ type: 'archive', on: false }));
+    await waitFor(() => received.some(m => m.type === 'archive_state'));
+    expect(received.find(m => m.type === 'archive_state')).toMatchObject({ archive: true, forced: true });
+  });
+
   it('writes the page\'s perf rows to browser.jsonl', async () => {
     const { ws } = await startRecording('perf1');
     const rows = [
@@ -127,5 +134,144 @@ describe('chunk socket: session archive', () => {
     expect(machine.machineMonitor.isRunning()).toBe(true);
     b.ws.close();
     await waitFor(() => !machine.machineMonitor.isRunning());
+  });
+});
+
+// Without ASR_DEBUG_DIR nothing is saved until the page's "Save recording" switch asks for it.
+describe('chunk socket: the Save recording switch', () => {
+  let dataDir: string;
+  let server: Server;
+  let wss: WebSocketServer;
+  let machine: Machine;
+  let chunks: typeof import('../../server/lib/chunk-transcription.js');
+  let clients: WebSocket[];
+
+  beforeEach(async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'chunk-switch-'));
+    vi.stubEnv('ASR_DEBUG_DIR', '');
+    vi.stubEnv('ALLOW_REMOTE_OPERATOR', '');
+    vi.resetModules();
+    vi.doMock('../../server/lib/app-root.js', () => ({ DATA_DIR: dataDir }));
+    vi.doMock('../../server/lib/app-root', () => ({ DATA_DIR: dataDir }));
+    machine = await import('../../server/lib/machine-monitor.js');
+    chunks = await import('../../server/lib/chunk-transcription.js');
+    server = createServer();
+    wss = new WebSocketServer({ server });
+    chunks.setupChunkTranscriptionWebSocket(wss);
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    clients = [];
+  });
+
+  afterEach(async () => {
+    clients.forEach(c => c.terminate());
+    wss.close();
+    await new Promise<void>(r => server.close(() => r()));
+    vi.doUnmock('../../server/lib/app-root.js');
+    vi.doUnmock('../../server/lib/app-root');
+    vi.unstubAllEnvs();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  async function connect(extra: Record<string, unknown> = {}) {
+    const { port } = server.address() as { port: number };
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    clients.push(ws);
+    const received: any[] = [];
+    ws.on('message', (d) => received.push(JSON.parse(d.toString())));
+    await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
+    ws.send(JSON.stringify({ type: 'start', engine: 'mlx', outputMode: 'correct-only', archiveId: 'rec1', openaiApiKey: 'sk-secret', ...extra }));
+    await waitFor(() => received.some(m => m.type === 'ready'));
+    return { ws, received };
+  }
+
+  async function toggle(ws: WebSocket, received: any[], on: boolean) {
+    const before = received.filter(m => m.type === 'archive_state').length;
+    ws.send(JSON.stringify({ type: 'archive', on }));
+    await waitFor(() => received.filter(m => m.type === 'archive_state').length > before);
+    return received.filter(m => m.type === 'archive_state').at(-1);
+  }
+
+  const root = () => join(dataDir, 'asr-debug');
+
+  it('saves nothing unless asked', async () => {
+    const { received } = await connect();
+    expect(received[0]).toMatchObject({ type: 'ready', archive: false, dir: null, forced: false });
+    expect(existsSync(root())).toBe(false);
+    expect(chunks.archiveEnabled()).toBe(false);
+    expect(machine.machineMonitor.isRunning()).toBe(false);
+  });
+
+  it('saves from the start when the start message asks for it, without the API key', async () => {
+    const { received } = await connect({ archive: true });
+    const dir = received[0].dir as string;
+    expect(received[0]).toMatchObject({ archive: true, forced: false });
+    expect(dir.startsWith(root())).toBe(true);
+    expect(machine.machineMonitor.isRunning()).toBe(true);
+    await waitFor(() => existsSync(join(dir, 'starts.jsonl')));
+    expect(readFileSync(join(dir, 'starts.jsonl'), 'utf8')).not.toContain('sk-secret');
+  });
+
+  it('switches on and off during a recording, keeping one folder', async () => {
+    const { ws, received } = await connect();
+    const first = await toggle(ws, received, true);
+    expect(first.archive).toBe(true);
+    ws.send(JSON.stringify({ type: 'telemetry', rows: [{ w: 1 }] }));
+    const telemetry = join(first.dir, 'telemetry.jsonl');
+    await waitFor(() => existsSync(telemetry));
+
+    expect(await toggle(ws, received, false)).toMatchObject({ archive: false, dir: null });
+    expect(chunks.archiveEnabled()).toBe(false);
+    expect(machine.machineMonitor.isRunning()).toBe(false);
+    ws.send(JSON.stringify({ type: 'telemetry', rows: [{ w: 2 }] }));
+
+    expect((await toggle(ws, received, true)).dir).toBe(first.dir);
+    expect(readdirSync(root())).toHaveLength(1);
+    expect(readFileSync(telemetry, 'utf8').trim().split('\n')).toHaveLength(1);
+    const log = join(first.dir, 'archive.jsonl');
+    await waitFor(() => readFileSync(log, 'utf8').trim().split('\n').length === 3);
+    expect(readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l).on)).toEqual([true, false, true]);
+    expect(readFileSync(join(first.dir, 'starts.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+
+  it('keeps taking late page extras after Stop, until a recording starts unsaved', async () => {
+    const { ws, received } = await connect({ archive: true });
+    ws.send(JSON.stringify({ type: 'stop' }));
+    await waitFor(() => received.some(m => m.type === 'stop_complete'));
+    expect(chunks.getCurrentArchiveDir()).toBe(received[0].dir);
+    await connect({ archiveId: 'rec2' });
+    expect(chunks.getCurrentArchiveDir()).toBeNull();
+  });
+
+  it('says so when the folder cannot be written, and works on a retry once it can', async () => {
+    writeFileSync(root(), 'a file where the folder should be');
+    const { ws, received } = await connect({ archive: true });
+    expect(received[0]).toMatchObject({ archive: false, dir: null, problem: 'folder' });
+    expect(chunks.archiveEnabled()).toBe(false);
+    rmSync(root());
+    expect(await toggle(ws, received, true)).toMatchObject({ archive: true, problem: null });
+  });
+
+  it('reports no problem when saving was not asked for', async () => {
+    const { received } = await connect();
+    expect(received[0].problem).toBeNull();
+  });
+
+  it('lets a reconnect take the folder from a socket the server still thinks is alive', async () => {
+    await connect({ archive: true });
+    await connect({ archive: false }); // same archiveId
+    expect(chunks.archiveEnabled()).toBe(false);
+    expect(machine.machineMonitor.isRunning()).toBe(false);
+  });
+
+  it('refuses a device that is not the operator\'s machine', async () => {
+    const sent: any[] = [];
+    const handlers: Record<string, (...args: any[]) => void> = {};
+    const phone = { readyState: 1, send: (m: string) => sent.push(JSON.parse(m)), on: (name: string, fn: any) => { handlers[name] = fn; } };
+    wss.emit('connection', phone, { socket: { remoteAddress: '192.168.1.20' } });
+    handlers.message(Buffer.from(JSON.stringify({ type: 'start', engine: 'mlx', archive: true })), false);
+    handlers.message(Buffer.from(JSON.stringify({ type: 'archive', on: true })), false);
+    expect(sent.map(m => [m.archive, m.problem, m.dir])).toEqual([[false, 'remote', null], [false, 'remote', null]]);
+    expect(existsSync(root())).toBe(false);
+    handlers.close();
   });
 });

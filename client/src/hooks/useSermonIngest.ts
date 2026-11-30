@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PipelineStats } from '@/lib/sermon/pipeline-stats';
 import type { ConfidenceStore } from '@/lib/sermon/confidence-store';
-import { ChunkBasedTranscription, RecordingStoppedError, type ChunkTranscriptionEvents, type TranscriptionEngine } from '@/lib/chunk-based-transcription';
+import { ChunkBasedTranscription, RecordingStoppedError, type ArchiveState, type ChunkTranscriptionEvents, type TranscriptionEngine } from '@/lib/chunk-based-transcription';
 import { initIngestState, appendChunk, finalizeBuffer, releaseProvisional, tick as ingestTick, ingestIdle, type IngestConfig, type IngestEffect } from '@/lib/sermon/ingest-buffer';
 import { canWriteLive, type SegmentAction, type SegmentStoreState } from '@/lib/sermon/segment-store';
 import { SERMON_VAD_SILENCE_MS, SERMON_MIN_CHUNK_MS, SERMON_MAX_CHUNK_MS } from '@/lib/sermon/chunk-limits';
@@ -42,6 +42,12 @@ export interface SermonIngestArgs {
   onAudioLevel?: (rms: number, peak?: number) => void;
   /** The microphone stream the recording opened — to show which device is really in use. */
   onStreamReady?: (stream: MediaStream) => void;
+  /** "Save recording" as it is when the recording starts; a later change goes through setArchive(). */
+  saveRecording?: boolean;
+  /** A new recording is starting (before the server is contacted). */
+  onSessionStart?: () => void;
+  /** The server's answer on whether the recording is being saved, and where. */
+  onArchiveState?: (state: ArchiveState) => void;
   /** Non-fatal heads-up (e.g. the chosen mic was missing and the default was used). */
   onNotice?: (message: string) => void;
   /** Feeds the audio bar's pipeline-health popover (lib/sermon/pipeline-stats.ts). */
@@ -222,6 +228,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
   const start = useCallback(async () => {
     const a = argsRef.current;
     a.pipelineStats?.resetPending();
+    a.onSessionStart?.();
     setIsProcessing(true);
     setIsPaused(false);
     // A previous session that ended without stop() (e.g. a transport error)
@@ -279,6 +286,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
       onChunkSent: (chunkIndex) => argsRef.current.pipelineStats?.chunkSent(chunkIndex, Date.now()),
       onChunkProgress: (done) => argsRef.current.pipelineStats?.chunkProgress(done, Date.now()),
       onReconnecting: () => argsRef.current.pipelineStats?.reconnecting(),
+      onArchiveState: (state) => { if (isCurrent()) argsRef.current.onArchiveState?.(state); },
       onDebug: (message) => { if (argsRef.current.debugMode) console.debug('[sermon-ingest]', message); },
     };
 
@@ -312,6 +320,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
         engine: a.engine,
         ollamaBaseUrl: a.ollamaBaseUrl,
         ollamaModel: a.ollamaModel,
+        archive: a.saveRecording ?? false,
       });
       setIsRecording(true);
     } catch (err) {
@@ -372,6 +381,9 @@ export function useSermonIngest(args: SermonIngestArgs) {
     return backend.switchInputDevice(deviceId);
   }, []);
 
+  // "Save recording" switched during a recording (no-op when nothing is recording: start() reads the setting).
+  const setArchive = useCallback((on: boolean) => { backendRef.current?.setArchive(on); }, []);
+
   // Stop any active mic/WebSocket session on unmount (e.g. navigating away
   // from SermonMode mid-recording) — otherwise the backend keeps running
   // with nothing left to dispatch its results into.
@@ -379,5 +391,5 @@ export function useSermonIngest(args: SermonIngestArgs) {
     return () => { backendRef.current?.stop(); };
   }, []);
 
-  return { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic };
+  return { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive };
 }

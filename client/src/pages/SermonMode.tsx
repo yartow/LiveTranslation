@@ -21,7 +21,8 @@ import { useSermonIngest } from '@/hooks/useSermonIngest';
 import { useListenerBroadcast } from '@/hooks/useListenerBroadcast';
 import { buildListenerConfig, LISTENER_LANGUAGE_INFO, type ListenerLang } from '@/lib/listener-languages';
 import { useMicDevices } from '@/hooks/useMicDevices';
-import { useEditArchive, useTranscriptSnapshots } from '@/hooks/useSessionArchive';
+import { useEditArchive, useSaveRecordingSwitch, useTranscriptSnapshots } from '@/hooks/useSessionArchive';
+import { ARCHIVE_PROBLEM_TEXT } from '@/lib/sermon/archive-problem';
 import { useSegmentStore } from '@/hooks/useSegmentStore';
 import { useSermonRuntimeConfig } from '@/hooks/useSermonRuntimeConfig';
 import { useMicFailover, type IngestControls } from '@/hooks/useMicFailover';
@@ -133,7 +134,7 @@ export default function SermonMode() {
     () => glossaryWithServiceParts(settings.theologicalGlossary, settings.sermonServiceContext),
     [settings.theologicalGlossary, settings.sermonServiceContext],
   );
-  const { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic } = useSermonIngest({
+  const { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive } = useSermonIngest({
     dispatch: applyAction,
     stateRef,
     ingestConfigRef,
@@ -156,6 +157,9 @@ export default function SermonMode() {
     pipelineStats,
     confidenceStore,
     onStreamReady,
+    saveRecording: settings.sermonSaveRecording,
+    onArchiveState: archive.onArchiveState,
+    onSessionStart: archive.beginRecording,
     onNotice: (message) => toast({ title: 'Microphone', description: message }),
     onError: (message, stillRecording) => toast({
       title: stillRecording ? 'Transcription problem, still recording' : 'Recording error',
@@ -196,11 +200,17 @@ export default function SermonMode() {
     levelStore.setGain(settings.audioNormalizationGain);
   }, [isRecording, settings.audioNormalizationGain, levelStore]);
 
-  // Session archive (server has ASR_DEBUG_DIR): a transcript snapshot every minute while recording.
-  useTranscriptSnapshots(stateRef, isRecording, archive);
+  // Session archive ("Save recording"): a transcript snapshot every minute while recording.
+  const postTranscriptSnapshot = useTranscriptSnapshots(stateRef, isRecording, archive);
+  useSaveRecordingSwitch(settings.sermonSaveRecording, setArchive, postTranscriptSnapshot, archive);
+  // Saving was asked for and is not happening: the toolbar shows it, and this says why.
+  useEffect(() => {
+    if (!archive.problem) return;
+    toast({ title: 'The recording is NOT being saved', description: ARCHIVE_PROBLEM_TEXT[archive.problem], variant: 'destructive' });
+  }, [archive.problem, toast]);
   // The English as markdown on this machine (data/transcripts/), saved on Stop — see useTranscriptSave.ts.
   const { saveNow: saveTranscriptMarkdown } = useTranscriptSave({
-    state, stateRef, isRecording, serviceContext: settings.sermonServiceContext, toast,
+    state, stateRef, isRecording, serviceContext: settings.sermonServiceContext, toast, savedRecordingRef: archive.savedDirRef,
   });
   // "Add lyrics": a song from AllSongs pasted into a row — see useLyricsInsert.ts.
   const { addLyricsRow, onLyricsLink } = useLyricsInsert({ stateRef, dispatch: applyAction, pendingFocusRef, toast });
@@ -308,6 +318,10 @@ export default function SermonMode() {
             onToggleAutoTranslate={(v) => updateSettings({ sermonAutoTranslate: v })}
             maxLatencySecs={settings.sermonMaxLatencySecs}
             onChangeMaxLatencySecs={(v) => updateSettings({ sermonMaxLatencySecs: v })}
+            saveRecording={settings.sermonSaveRecording || archive.forced}
+            saveRecordingForced={archive.forced}
+            saveRecordingProblem={archive.problem ? ARCHIVE_PROBLEM_TEXT[archive.problem] : null}
+            onToggleSaveRecording={() => updateSettings({ sermonSaveRecording: !settings.sermonSaveRecording })}
             listenerCount={listenerCount}
             listenersByLang={listenersByLang}
             listenersEnabled={listenersEnabled}

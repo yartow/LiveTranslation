@@ -4,7 +4,7 @@
 //
 // Nothing here stores API keys: callers pass the content of prompts/segments only.
 
-import { appendFile } from 'fs/promises';
+import { appendFile, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { archiveEnabled, getCurrentArchiveDir } from './chunk-transcription';
 import type { TranslationLogEntry } from './sermon-translate';
@@ -17,6 +17,23 @@ export function appendToArchive(fileName: string, text: string): boolean {
   if (!dir || !text) return false;
   appendFile(join(dir, fileName), text).catch(() => {});
   return true;
+}
+
+/**
+ * Writes the page's on-screen segments to `<dir>/transcript.json`. A folder belongs to one page: a snapshot
+ * from another one (say, the page after a reload, with a single new row) must not replace the service's transcript.
+ */
+export async function saveTranscriptSnapshot(dir: string, body: string): Promise<'saved' | 'invalid' | 'other-page'> {
+  const sessionOf = (text: string): string | null => {
+    try { const id = JSON.parse(text)?.sessionId; return typeof id === 'string' ? id : null; } catch { return null; }
+  };
+  const incoming = sessionOf(body);
+  if (!incoming) return 'invalid';
+  const file = join(dir, 'transcript.json');
+  const stored = sessionOf(await readFile(file, 'utf8').catch(() => ''));
+  if (stored && stored !== incoming) return 'other-page';
+  await writeFile(file, body);
+  return 'saved';
 }
 
 export function logTranslation(entry: TranslationLogEntry): void {
