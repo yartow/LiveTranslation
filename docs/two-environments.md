@@ -7,8 +7,17 @@ Set up 29 November 2026, so a service can run while the code is being worked on.
 | Folder | `~/Documents/GitHub/LiveTranslation-live` | `~/Documents/GitHub/LiveTranslation` |
 | Branch | `main` | `mac-local` |
 | Port | 3000 | 5002 |
-| Start | CTT.AY icon in the Dock | `npm run dev` |
-| Stop | Settings → Advanced → Server → Stop server | Ctrl+C in the terminal |
+| Start | `~/Applications/CTT.AY.app` (flag icon) | `~/Applications/CTT.AY Dev.app` (dark `</> DEV` icon), or `npm run dev` |
+| Stop | Settings → Advanced → Server → Stop server | Ctrl+C in its Terminal window, or close it |
+
+Drag both apps to the Dock. Each starts its server and opens the page as an app window without tabs or sidebar
+(`scripts/open-app-window.sh`: the installed Brave web app for that address if there is one, else a Brave app
+window). The live app opens the installed `localhost:3000` web app, which shows its own flag icon in the Dock
+while open; that web app alone starts nothing, so don't keep it in the Dock in place of `CTT.AY.app`.
+
+The apps are made by `scripts/install-launcher.sh` (for live, run
+`CTT_APP_DIR=~/Documents/GitHub/LiveTranslation-live scripts/install-launcher.sh` from the development folder)
+and `scripts/install-dev-launcher.sh`; `scripts/make-launcher-icons.py` draws the icons.
 
 Port 5001 is not used: a Docker container (`databace-app-1`) holds it.
 

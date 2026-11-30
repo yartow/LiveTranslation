@@ -6,9 +6,13 @@
 #   scripts/install-launcher.sh --no-login   # remove that login item again
 
 set -eu
-APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# The folder whose server the app starts: this one, unless CTT_APP_DIR names another (the live folder).
+APP_DIR="${CTT_APP_DIR:-$(dirname "$SCRIPT_DIR")}"
 NODE_BIN="$(command -v node)"
 LAUNCH="$APP_DIR/scripts/launch.sh"
+PORT="$(grep -E '^PORT=' "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '"' | tr -d "'" | tr -d '[:space:]')"
+URL="http://localhost:${PORT:-5001}/"
 APP="$HOME/Applications/CTT.AY.app"
 PLIST="$HOME/Library/LaunchAgents/nl.cttay.server.plist"
 
@@ -25,7 +29,12 @@ fi
 
 mkdir -p "$HOME/Applications"
 rm -rf "$APP"
-osacompile -o "$APP" -e "do shell script \"'$LAUNCH' >/dev/null 2>&1 &\""
+# The app starts the server, then opens it as an app window. The window helper is copied into the app, so
+# it does not depend on what the started folder has checked out.
+OPENER="$APP/Contents/Resources/open-app-window.sh"
+osacompile -o "$APP" -e "do shell script \"(NO_OPEN=1 '$LAUNCH' && '$OPENER' '$URL') >/dev/null 2>&1 &\""
+cp "$SCRIPT_DIR/open-app-window.sh" "$OPENER"
+"$SCRIPT_DIR/set-app-icon.sh" "$APP" "$SCRIPT_DIR/../assets/launcher-icons/live.icns" # also signs the app
 echo "Installed $APP — double-click it, or drag it to the Dock."
 
 if [ "${1:-}" = "--login" ]; then
