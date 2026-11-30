@@ -23,7 +23,7 @@ import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { normalizeForScoring, parseAliases } from '../tests/lib/wer';
 import {
-  loadChunks, originalWords, editedWords, tokenize, render, myers, hunksFrom, mmss,
+  loadChunks, originalWords, editedWords, rowsInRecording, leftOutNote, tokenize, render, myers, hunksFrom, mmss,
   type Stage, type Hunk,
 } from './lib/edit-align';
 
@@ -56,11 +56,11 @@ function main() {
 
   // Edited side: what is on screen.
   const snap = JSON.parse(readFileSync(tPath, 'utf8'));
-  const segments: Array<{ index: number; sourceText: string; lastSourceChangeAt: number; id: string }> =
-    [...snap.segments].sort((a: any, b: any) => a.index - b.index);
-  const bWords = editedWords(segments);
-
-  const a = tokenize(aWords, score), b = tokenize(bWords, score);
+  const a = tokenize(aWords, score);
+  const { kept: segments, left } = rowsInRecording(
+    snap.segments as Array<{ index: number; sourceText: string; lastSourceChangeAt: number; id: string }>, a, score,
+  );
+  const b = tokenize(editedWords(segments), score);
   const ops = myers(a.map(t => t.norm), b.map(t => t.norm));
   const hunks = hunksFrom(ops, gap);
 
@@ -100,6 +100,7 @@ function main() {
 
   const lastDelivered = Math.max(0, ...chunks.map(c => c.deliveredAt));
   const warnings: string[] = [];
+  if (left.rows) warnings.push(leftOutNote(left));
   if (lastDelivered && lastDelivered > snap.savedAt) warnings.push(`transcript.json (saved ${new Date(snap.savedAt).toISOString()}) is older than the last delivered chunk (${new Date(lastDelivered).toISOString()}): the end of the recording, and any edits after the snapshot, are missing from it.`);
   if (a.length > b.length * 1.05 || b.length > a.length * 1.05) warnings.push(`word counts differ by >5% (${a.length} ASR vs ${b.length} on screen) — check the "unexplained" section.`);
 

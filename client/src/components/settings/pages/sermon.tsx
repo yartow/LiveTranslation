@@ -4,6 +4,7 @@ import { clampTextSize, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_SIZE_STEP } from '@/l
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { useArchiveForced } from '@/hooks/useSessionArchive';
 import {
   Select,
   SelectContent,
@@ -240,6 +241,7 @@ export function SermonDisplayPage({ settings, onUpdate }: SettingsPageProps) {
 }
 
 export function SermonTimingPage({ settings, onUpdate }: SettingsPageProps) {
+  const recordingForced = useArchiveForced();
   return (
     <div className="space-y-6">
       <PageHeader pageId="sermon-timing" />
@@ -280,6 +282,17 @@ export function SermonTimingPage({ settings, onUpdate }: SettingsPageProps) {
         While recording, Sermon mode always uses voice-activity detection with no chunk overlap
         (ignoring the Live mode audio settings), so chunk boundaries fall between words.
       </p>
+
+      <SettingItem id="sermon-save-recording" layout="row" htmlFor="sermon-save-recording-switch">
+        <Switch
+          id="sermon-save-recording-switch"
+          checked={recordingForced || settings.sermonSaveRecording}
+          disabled={recordingForced}
+          onCheckedChange={(checked) => onUpdate({ sermonSaveRecording: checked })}
+          data-testid="switch-sermon-save-recording"
+        />
+      </SettingItem>
+      {recordingForced && <Note>Locked on: the server was started with session recording (npm run dev:record).</Note>}
     </div>
   );
 }

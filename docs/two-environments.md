@@ -20,6 +20,8 @@ the development folder changes nothing in live until you update it.
 - **Glossary, learned corrections and Bible text**: live reads them from the development folder
   (`GLOSSARY_DIR` and `BIBLE_DIR` in the live `.env`). A term added or edited in development reaches live.
 - **Transcripts**: each folder saves its own, in its `data/transcripts/`.
+- **Session recordings** ("Saving recording" in the sermon toolbar): each folder saves its own, in its
+  `data/asr-debug/`, so live recordings are in `LiveTranslation-live/data/asr-debug/`. About 150 MB per hour.
 - **The Mac**: microphone volume, CPU, GPU, memory, and API keys (cost, rate limits).
 - **Not shared**: browser settings and autosave. Port 3000 keeps the old ones; port 5002 starts fresh.
 
@@ -47,7 +49,7 @@ A fix reaches live only through the update below.
 
 1. Merge into `main` by pull request.
 2. Stop the live server (this ends a running recording, so pick the moment).
-3. `git -C ~/Documents/GitHub/LiveTranslation-live pull --ff-only`, and `npm install` there if
+3. `git -C ~/Documents/GitHub/LiveTranslation-live pull --ff-only`, and `npm ci` there if
    dependencies changed.
 4. Click the CTT.AY icon. It rebuilds and starts.
 

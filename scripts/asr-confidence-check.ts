@@ -12,7 +12,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { normalizeForScoring, parseAliases } from '../tests/lib/wer';
-import { loadChunks, originalWords, editedWords, tokenize, myers, hunksFrom, type Stage } from './lib/edit-align';
+import { loadChunks, originalWords, editedWords, rowsInRecording, leftOutNote, tokenize, myers, hunksFrom, type Stage } from './lib/edit-align';
 import { matchDoubts, scoreThresholds, type FlagRecord } from './lib/confidence-eval';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -46,7 +46,9 @@ function main() {
 
   const snap = JSON.parse(readFileSync(tPath, 'utf8'));
   const a = tokenize(originalWords(chunks), score);
-  const b = tokenize(editedWords(snap.segments), score);
+  const { kept, left } = rowsInRecording(snap.segments as Array<{ index: number; sourceText: string; lyrics?: unknown }>, a, score);
+  if (left.rows) console.warn(leftOutNote(left));
+  const b = tokenize(editedWords(kept), score);
   const ops = myers(a.map(t => t.norm), b.map(t => t.norm));
   const edited = new Array<boolean>(a.length).fill(false);
   for (const h of hunksFrom(ops, 2)) {

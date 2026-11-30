@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  summarizeLoad, formatLoadTable, notesFor, recordingStartWall,
+  summarizeLoad, formatLoadTable, notesFor, recordingStartWall, recordingTimeMs,
   type MachineRow, type BrowserRow, type TelemetryRow, type ChunkTiming, type LoadMinute,
 } from '../../scripts/lib/load-summary.js';
 
@@ -20,10 +20,26 @@ const chunk = (startSecs: number, over: Partial<ChunkTiming> = {}): ChunkTiming 
   startSecs, decodeSecs: 1.5, slotWaitSecs: 0.1, lagSecs: 2, fallbackSegments: 0, aborted: false, ...over,
 });
 
+describe('recordingTimeMs', () => {
+  // 10 s of audio, a 5 minute pause, then audio again; saving was switched on only after the pause.
+  const rows: TelemetryRow[] = [{ t: 10, w: at(310) }, { t: 11, w: at(311) }, { t: 12, w: at(612) }];
+
+  it('follows the audio clock, not the wall clock', () => {
+    expect(recordingTimeMs(at(310.5), rows, START)).toBe(10_500);
+    expect(recordingTimeMs(at(309), rows, START)).toBe(9_000);
+  });
+
+  it('stands still while no audio arrives, and falls back to the start time without telemetry', () => {
+    expect(recordingTimeMs(at(500), rows, START)).toBe(12_000);
+    expect(recordingTimeMs(at(42), [], START)).toBe(42_000);
+  });
+});
+
 describe('recordingStartWall', () => {
-  it('works back from the first telemetry row, else uses the page start time', () => {
-    expect(recordingStartWall([{ t: 0.256, w: at(10.256) }], 5)).toBeCloseTo(at(10));
-    expect(recordingStartWall([], 1234)).toBe(1234);
+  it('uses the page start time, else works back from the first telemetry row', () => {
+    expect(recordingStartWall([{ t: 0.256, w: at(10.256) }], null)).toBeCloseTo(at(10));
+    // Saving switched on after a pause: the first row says "10 s into the recording" long after the start.
+    expect(recordingStartWall([{ t: 10, w: at(400) }], 1234)).toBe(1234);
     expect(recordingStartWall([], null)).toBeNull();
   });
 });

@@ -175,6 +175,52 @@ export function editedWords(segments: Array<{ index: number; sourceText: string;
   return words;
 }
 
+// A row shorter than this says too little to tell whether it belongs to the recording.
+const MIN_JUDGED_WORDS = 5;
+// Share of a row's word triples that must occur in the ASR text for the row to count as recorded.
+const MIN_TRIPLE_OVERLAP = 0.3;
+
+/**
+ * transcript.json holds the whole page, the audio only what was saved: rows spoken while saving was off, or
+ * in another recording, have no counterpart. Left in, they overflow the diff. Drops each stretch of such rows
+ * holding more than MAX_EDIT_WORDS words — a stretch that long is never counted as an edit anyway. Smaller
+ * ones (a row typed by hand) stay.
+ */
+export function rowsInRecording<T extends { index: number; sourceText: string; lyrics?: unknown }>(
+  segments: T[], asrTokens: Token[], score: (t: string) => string,
+): { kept: T[]; left: { rows: number; words: number } } {
+  const triples = (words: string[]) => words.slice(2).map((w, i) => `${words[i]} ${words[i + 1]} ${w}`);
+  const heard = new Set(triples(asrTokens.map(t => t.norm)));
+  const rows = [...segments].sort((a, b) => a.index - b.index).map((segment) => {
+    const words = segment.lyrics ? [] : score(String(segment.sourceText ?? '')).split(' ').filter(Boolean);
+    const own = triples(words);
+    const verdict = words.length < MIN_JUDGED_WORDS ? 'unknown'
+      : own.filter(t => heard.has(t)).length / own.length >= MIN_TRIPLE_OVERLAP ? 'recorded' : 'foreign';
+    return { segment, words: words.length, verdict };
+  });
+
+  const kept: T[] = [];
+  const left = { rows: 0, words: 0 };
+  let run: typeof rows = [];
+  const closeRun = () => {
+    const foreign = run.reduce((n, r) => n + (r.verdict === 'foreign' ? r.words : 0), 0);
+    if (foreign > MAX_EDIT_WORDS) {
+      left.rows += run.length;
+      left.words += run.reduce((n, r) => n + r.words, 0);
+    } else kept.push(...run.map(r => r.segment));
+    run = [];
+  };
+  for (const row of rows) {
+    if (row.verdict === 'recorded') { closeRun(); kept.push(row.segment); } else run.push(row);
+  }
+  closeRun();
+  return { kept, left };
+}
+
+/** What to print when rowsInRecording left something out. */
+export const leftOutNote = (left: { rows: number; words: number }) =>
+  `${left.rows} row(s) (${left.words} words) on screen are not in this recording's audio (saving switched off, or another recording) — left out.`;
+
 /**
  * For every edited token, the recording time it belongs to: an unchanged word takes its ASR word's time,
  * and a word the human changed or added takes the time of the nearest ASR word before it. Lets an edited

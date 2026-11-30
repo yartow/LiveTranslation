@@ -21,7 +21,20 @@ export interface ChunkTranscriptionEvents {
   onChunkProgress?: (done: number) => void;
   /** The connection dropped mid-recording and a reconnect was scheduled. */
   onReconnecting?: () => void;
+  /** The server's answer on whether this recording is being saved to disk, and where. */
+  onArchiveState?: (state: ArchiveState) => void;
 }
+
+export interface ArchiveState {
+  archive: boolean;
+  dir: string | null;
+  /** The server saves every recording (ASR_DEBUG_DIR): the page's switch has no effect. */
+  forced: boolean;
+  /** Set when the recording should be saved and is not. */
+  problem: ArchiveProblem | null;
+}
+
+export type ArchiveProblem = 'remote' | 'folder' | 'write';
 
 export type TranslationProvider = 'openai' | 'claude' | 'ollama' | 'none';
 // Which service actually runs the speech-to-text step. 'mlx' is the local
@@ -53,6 +66,8 @@ export interface ChunkStartOptions {
   engine?: TranscriptionEngine;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
+  /** Save this recording to the server's disk — see setArchive(). */
+  archive?: boolean;
 }
 
 // Circular ring buffer keeping the last `capacity` float32 samples for overlap.
@@ -528,11 +543,14 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   private reconnectAttempts = 0;
   private audioQueue: Array<ArrayBuffer | string> = [];
 
-  // Session archive (server has ASR_DEBUG_DIR set — see server/lib/chunk-transcription.ts).
+  // Session archive (see server/lib/chunk-transcription.ts). `archive` is what the server says,
+  // `wantArchive` what the page asked for, `sentArchive` what the server was last told.
   // When on, gate-discarded audio is shipped too (archive-only frames), every chunk gets a
   // chunk_meta message, and a per-frame level/VAD timeline is streamed as telemetry. Off = no
   // extra traffic at all.
   private archive = false;
+  private wantArchive = false;
+  private sentArchive = false;
   private archiveId = '';
   // 16 kHz samples fed to the assembler since start(): the recording's own clock, so
   // chunk start offsets and telemetry rows line up with the archived audio.
@@ -541,6 +559,10 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   private lastTelemetryFlushAt = 0;
   // The page's own load (long tasks, timer lateness), sent as `perf` rows while the archive is on.
   private perf: PerfMonitor | null = null;
+  private nativeRate = 0;
+  private captureStartedAt = 0;
+  // The socket a reconnect is still waiting on; stop() closes it, or it would live on after the recording.
+  private reconnectingWs: WebSocket | null = null;
 
   // Resolved when the server's 'stop_complete' message arrives — see stop().
   private stopCompleteResolve: (() => void) | null = null;
@@ -582,6 +604,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     engine = 'openai',
     ollamaBaseUrl,
     ollamaModel,
+    archive = false,
   }: ChunkStartOptions): Promise<void> {
     this.sourceLanguage = sourceLanguage;
     this.targetLanguage = targetLanguage;
@@ -608,6 +631,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     this.audioQueue = [];
     this.previousTranscript = '';
     this.archive = false;
+    this.wantArchive = archive;
     this.perf?.stop();
     this.perf = null;
     this.archiveId = Date.now().toString(36);
@@ -632,13 +656,10 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
           const message = JSON.parse(event.data as string);
           if (message.type === 'ready') {
             this.events.onDebug?.('Server acknowledged — requesting microphone…');
-            this.archive = !!message.archive;
-            if (this.archive) {
-              this.events.onDebug?.('Session archive ON (server has ASR_DEBUG_DIR) — recording all audio + level timeline');
-              this.startPerfMonitor();
-            }
             this.ws = ws;
             this.attachWsHandlers(ws);
+            this.applyArchiveState(message);
+            this.syncArchive();
             this.startAudioCapture()
               .then(() => { this.events.onReady(); resolve(); })
               .catch((err: Error) => {
@@ -663,8 +684,10 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   }
 
   private buildStartMessage() {
+    this.sentArchive = this.wantArchive;
     return {
       type: 'start',
+      archive: this.wantArchive,
       sourceLanguage: this.sourceLanguage,
       targetLanguage: this.targetLanguage,
       detectSpeakers: this.detectSpeakers,
@@ -714,6 +737,9 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
           case 'debug':
             this.events.onDebug?.(message.message as string);
             break;
+          case 'archive_state':
+            this.applyArchiveState(message);
+            break;
           case 'stop_complete':
             this.stopCompleteResolve?.();
             break;
@@ -748,16 +774,19 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws/chunk-transcribe`);
     ws.binaryType = 'arraybuffer';
+    this.reconnectingWs = ws;
     ws.onopen = () => ws.send(JSON.stringify(this.buildStartMessage()));
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data as string);
         if (message.type === 'ready') {
-          this.archive = !!message.archive;
+          this.reconnectingWs = null;
           this.ws = ws;
           this.reconnecting = false;
           this.reconnectAttempts = 0;
           this.attachWsHandlers(ws);
+          this.applyArchiveState(message);
+          this.syncArchive();
           const queued = this.audioQueue.splice(0);
           for (const buf of queued) ws.send(buf);
         }
@@ -877,17 +906,9 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     this.processor.connect(this.audioContext.destination);
     this.isRecording = true;
 
-    if (this.archive) {
-      this.sendOrQueue(JSON.stringify({
-        type: 'client_info',
-        nativeRate, frameDurationMs: this.frameDurationMs, ownResampler: !!this.resampler,
-        useVAD: this.useVAD, vadSilenceThresholdMs: this.vadSilenceThresholdMs,
-        minChunkMs: this.minChunkMs, maxChunkMs: this.maxChunkSamples() / TARGET_RATE * 1000, overlapMs: this.overlapMs,
-        normalizationGain: this.normalizationGain, rawAudioCapture: this.rawAudioCapture,
-        deviceLabel: this.mediaStream?.getAudioTracks()[0]?.label ?? '',
-        userAgent: navigator.userAgent, startedAt: Date.now(),
-      }));
-    }
+    this.nativeRate = nativeRate;
+    this.captureStartedAt = Date.now(); // sample 0 of the recording, also when saving is switched on later
+    if (this.archive) this.sendClientInfo();
 
     this.events.onDebug?.(`Audio pipeline started — ${nativeRate}Hz → 16kHz${this.resampler ? ' (own resampler)' : ''}, gain:${this.normalizationGain}, overlap:${this.overlapMs}ms, VAD:${this.useVAD}, chunk ${this.minChunkSamples() / TARGET_RATE}-${this.maxChunkSamples() / TARGET_RATE}s`);
   }
@@ -923,7 +944,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     // that's caught server-side afterwards. This gate only needs to be
     // conservative in one direction: never eat real speech.
     if (!this.gate.keepChunk()) {
-      if (this.archive) this.archiveDiscardedChunk(startSample, reason, gateRunMs, noiseFloor);
+      if (this.sendsArchiveData) this.archiveDiscardedChunk(startSample, reason, gateRunMs, noiseFloor);
       this.assembler.discard();
       this.gate.resetChunk();
       this.events.onDebug?.('Chunk discarded — no sustained speech detected');
@@ -936,7 +957,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     // [overlap prefix from the PREVIOUS chunk][this chunk's audio]
     const total = this.assembler.commit();
 
-    if (this.archive) {
+    if (this.sendsArchiveData) {
       this.sendOrQueue(JSON.stringify({
         type: 'chunk_meta', chunkIndex: currentIndex, startSample, samples: ownSamples,
         prefixSamples: total.length - ownSamples, cut: reason, gateRunMs, noiseFloor, sentAt: Date.now(),
@@ -1019,6 +1040,55 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     if (Date.now() - this.lastTelemetryFlushAt >= 2000) this.flushTelemetry();
   }
 
+  /** The browser's audio setup, for the archive's client.json. */
+  private sendClientInfo(): void {
+    this.sendOrQueue(JSON.stringify({
+      type: 'client_info',
+      nativeRate: this.nativeRate, frameDurationMs: this.frameDurationMs, ownResampler: !!this.resampler,
+      useVAD: this.useVAD, vadSilenceThresholdMs: this.vadSilenceThresholdMs,
+      minChunkMs: this.minChunkMs, maxChunkMs: this.maxChunkSamples() / TARGET_RATE * 1000, overlapMs: this.overlapMs,
+      normalizationGain: this.normalizationGain, rawAudioCapture: this.rawAudioCapture,
+      deviceLabel: this.mediaStream?.getAudioTracks()[0]?.label ?? '',
+      userAgent: navigator.userAgent, startedAt: this.captureStartedAt,
+    }));
+  }
+
+  private applyArchiveState(message: { archive?: unknown; dir?: unknown; forced?: unknown; problem?: unknown }): void {
+    const on = !!message.archive;
+    const was = this.archive;
+    this.archive = on;
+    if (on && !this.perf && !this.intentionalClose) this.startPerfMonitor();
+    if (!on) {
+      this.perf?.stop();
+      this.perf = null;
+      this.telemetryRows = [];
+    }
+    // Switched on while the audio is already running: start() has passed the point where it sends this.
+    if (on && !was && this.processor) {
+      this.resumedSinceLastRow = true; // the unsaved stretch before the next level row is not a stall
+      this.sendClientInfo();
+    }
+    if (on !== was) this.events.onDebug?.(on ? 'Session archive ON — saving all audio + level timeline' : 'Session archive OFF');
+    const problem = message.problem === 'remote' || message.problem === 'folder' || message.problem === 'write' ? message.problem : null;
+    this.events.onArchiveState?.({ archive: on, dir: typeof message.dir === 'string' ? message.dir : null, forced: !!message.forced, problem });
+  }
+
+  /** Tells the server when the page's wish changed since the last message; a dropped socket is covered by the next 'start'. */
+  private syncArchive(): void {
+    if (this.wantArchive === this.sentArchive || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.sentArchive = this.wantArchive;
+    this.ws.send(JSON.stringify({ type: 'archive', on: this.wantArchive }));
+  }
+
+  /**
+   * Whether chunk descriptions and gate-discarded audio should be sent. Asked-for counts too: the server
+   * may already be saving before its answer arrives (a switch-on, or a reconnect's 'start'), and it ignores
+   * them when it is not. Without them the saved audio can't be placed in time.
+   */
+  private get sendsArchiveData(): boolean {
+    return this.archive || this.wantArchive;
+  }
+
   private startPerfMonitor(): void {
     this.perf = new PerfMonitor((rows) => {
       // Dropped while the socket is down, like telemetry: the audio frames are what must survive a reconnect.
@@ -1038,6 +1108,14 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   }
 
   // ── Runtime setters (apply without restarting) ──────────────────────────────
+
+  /** Switches saving this recording to disk on or off; the server applies it from the next chunk. */
+  setArchive(on: boolean): void {
+    this.wantArchive = on;
+    // The last level rows belong to the stretch that was saved.
+    if (!on && this.archive) this.flushTelemetry();
+    this.syncArchive();
+  }
 
   setChunkDuration(ms: number): void {
     // Takes effect on the next audio frame — the cap is checked per frame, no timer to restart.
@@ -1215,7 +1293,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
 
     this.events.onStreamReady?.(stream);
     this.events.onDebug?.(`Switched microphone to "${label}"${fellBack ? ' (selected device missing, system default)' : ''}`);
-    if (this.archive) {
+    if (this.sendsArchiveData) {
       this.sendOrQueue(JSON.stringify({ type: 'device_switch', label, fellBack, startSample: this.samplesPushed }));
     }
     return { label, fellBack, deviceId: realDeviceId(stream) };
@@ -1279,6 +1357,8 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
       this.stopCompleteResolve = null;
       ws.close();
     }
+    this.reconnectingWs?.close();
+    this.reconnectingWs = null;
     this.ws = null;
     this.audioQueue = [];
     this.assembler.discard();

@@ -84,6 +84,8 @@ export interface AppSettings {
   // own text as-is (faster, no risk of the model rewriting correct words).
   sermonAsrCorrection: boolean;
   sermonAutoTranslate: boolean;
+  /** "Save recording": audio and pipeline logs of each recording to the server's data/asr-debug (see useSessionArchive). */
+  sermonSaveRecording: boolean;
   // Translate every result back to Dutch and flag lines that drift (a second model call per segment).
   sermonBackTranslationCheck: boolean;
   // Flagged when the back-translation's similarity to the source is below this (0.05-0.6).
@@ -154,6 +156,7 @@ export const defaultSettings: AppSettings = {
   sermonCorrectionProvider: 'openai',
   sermonAsrCorrection: true,
   sermonAutoTranslate: true,
+  sermonSaveRecording: false,
   sermonBackTranslationCheck: false,
   sermonBackTranslationThreshold: 0.2,
   sermonGlossaryEnabled: true,
@@ -233,6 +236,7 @@ export function useSettings() {
           sermonCorrectionProvider: next.sermonCorrectionProvider,
           sermonAsrCorrection: next.sermonAsrCorrection,
           sermonAutoTranslate: next.sermonAutoTranslate,
+          sermonSaveRecording: next.sermonSaveRecording,
           sermonBackTranslationCheck: next.sermonBackTranslationCheck,
           sermonBackTranslationThreshold: next.sermonBackTranslationThreshold,
           sermonGlossaryEnabled: next.sermonGlossaryEnabled,

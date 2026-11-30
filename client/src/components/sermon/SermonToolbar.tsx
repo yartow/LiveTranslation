@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Settings, Square, Users } from 'lucide-react';
+import { Circle, Download, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Settings, Square, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -29,6 +29,13 @@ interface SermonToolbarProps {
   onToggleAutoTranslate: (value: boolean) => void;
   maxLatencySecs: number;
   onChangeMaxLatencySecs: (value: number) => void;
+  /** "Save recording": audio and logs of the recording to this machine's disk. */
+  saveRecording: boolean;
+  /** The server saves every recording (npm run dev:record), so the switch is locked on. */
+  saveRecordingForced: boolean;
+  onToggleSaveRecording: () => void;
+  /** Why the recording is not being saved although the switch is on; null when all is well. */
+  saveRecordingProblem: string | null;
   /** Live count of connected /listen sockets — see useListenerBroadcast.ts. */
   listenerCount: number;
   listenersByLang?: Record<string, number>;
@@ -75,6 +82,7 @@ function ToggleChip({ on, onClick, icon, label, title, testId }: {
 export default function SermonToolbar({
   isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onAddLyrics,
   autoTranslate, onToggleAutoTranslate, maxLatencySecs, onChangeMaxLatencySecs,
+  saveRecording, saveRecordingForced, onToggleSaveRecording, saveRecordingProblem,
   listenerCount, listenersByLang, listenersEnabled, onToggleListeners, onOpenSettings, serviceContext, onChangeServiceContext, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
 }: SermonToolbarProps) {
   const refreshHint = isMac ? '⌘⇧⏎' : 'Ctrl+Shift+Enter';
@@ -193,6 +201,32 @@ export default function SermonToolbar({
         title={listenersEnabled ? 'Click to stop sending text to the listeners’ phones' : 'Click to resume — everything written meanwhile is sent at once'}
         testId="toggle-listeners"
       />
+
+      {/* Not a ToggleChip: "off" is the normal state here, so it is neutral rather than an amber warning. */}
+      <button
+        type="button"
+        onClick={onToggleSaveRecording}
+        disabled={saveRecordingForced}
+        aria-pressed={saveRecording}
+        title={
+          saveRecording && saveRecordingProblem ? `${saveRecordingProblem} Click to switch off; click again to retry.`
+            : saveRecordingForced ? 'The server was started with session recording on (dev:record), so every recording is saved'
+            : saveRecording ? 'Audio and logs of the recording are saved on this computer — click to stop saving'
+              : 'Click to save the audio and logs of the recording on this computer (about 150 MB per hour)'
+        }
+        data-testid="toggle-save-recording"
+        className={
+          'inline-flex items-center gap-1.5 h-8 rounded-full border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed ' +
+          (saveRecording && saveRecordingProblem
+            ? 'border-amber-500 bg-amber-500 text-white'
+            : saveRecording
+            ? 'border-red-600/40 bg-red-500/10 text-red-700 dark:text-red-400 enabled:hover:bg-red-500/20'
+            : 'border-input text-muted-foreground hover:bg-accent')
+        }
+      >
+        <Circle className={'w-3 h-3' + (saveRecording && !saveRecordingProblem ? ' fill-current' : '')} />
+        {!saveRecording ? 'Not saving' : saveRecordingProblem ? 'NOT saved!' : 'Saving recording'}
+      </button>
 
       <div className="flex items-center gap-2">
         <Label htmlFor="sermon-max-latency" className="text-xs text-muted-foreground whitespace-nowrap">

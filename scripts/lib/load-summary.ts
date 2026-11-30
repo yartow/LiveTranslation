@@ -13,7 +13,7 @@ export interface MachineRow {
 
 export interface BrowserRow { w: number; visible: boolean; longTaskMs: number; maxDriftMs: number }
 
-/** `resumed`: the first row after a Pause/Resume — the wall-clock gap before it is the pause, not a stall. */
+/** `resumed`: the first row after a Pause/Resume, or after saving was switched back on — the wall-clock gap before it is not a stall. */
 export interface TelemetryRow { t: number; w: number; resumed?: boolean }
 
 export interface ChunkTiming {
@@ -63,11 +63,32 @@ const min = (xs: number[]): number | null => (xs.length ? Math.min(...xs) : null
 const avg = (xs: number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const nums = (xs: Array<number | null | undefined>): number[] => xs.filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
 
-/** Wall-clock time of sample 0 of the recording: from the first telemetry row, else the page's start time. */
+/**
+ * Wall-clock time of sample 0 of the recording: the page's capture start, else worked back from the first
+ * telemetry row — which is late when saving was switched on after a pause.
+ */
 export function recordingStartWall(telemetry: TelemetryRow[], clientStartedAt: number | null): number | null {
+  if (clientStartedAt !== null) return clientStartedAt;
   const first = telemetry[0];
-  if (first) return first.w - first.t * 1000;
-  return clientStartedAt;
+  return first ? first.w - first.t * 1000 : null;
+}
+
+/**
+ * Milliseconds into the recording (its audio clock, which stands still during a pause) for a wall-clock time:
+ * from the telemetry row just before it, so load rows land in the same minute as the chunks they belong to.
+ * Without telemetry, the time since `startWall`. `telemetry` is in time order.
+ */
+export function recordingTimeMs(w: number, telemetry: TelemetryRow[], startWall: number): number {
+  if (!telemetry.length) return w - startWall;
+  let lo = 0, hi = telemetry.length; // lo = number of rows at or before w
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (telemetry[mid].w <= w) lo = mid + 1; else hi = mid;
+  }
+  if (lo === 0) return telemetry[0].t * 1000 - (telemetry[0].w - w);
+  const prev = telemetry[lo - 1];
+  const at = prev.t * 1000 + (w - prev.w);
+  return lo < telemetry.length ? Math.min(at, telemetry[lo].t * 1000) : at;
 }
 
 export interface LoadInput {
@@ -79,7 +100,7 @@ export interface LoadInput {
 }
 
 export function summarizeLoad({ startWall, machine, browser, telemetry, chunks }: LoadInput): LoadMinute[] {
-  const minuteOfWall = (w: number) => Math.floor((w - startWall) / 60_000);
+  const minuteOfWall = (w: number) => Math.floor(recordingTimeMs(w, telemetry, startWall) / 60_000);
   const buckets = new Map<number, { machine: MachineRow[]; browser: BrowserRow[]; chunks: ChunkTiming[]; frameGaps: number[] }>();
   const bucket = (m: number) => {
     let b = buckets.get(m);
