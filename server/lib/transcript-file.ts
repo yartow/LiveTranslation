@@ -22,6 +22,102 @@ export function isValidSessionId(id: unknown): id is string {
   return typeof id === 'string' && SESSION_ID.test(id);
 }
 
+// --- Reading transcripts back, and their summaries (sermon-summary.ts) -----------------------------
+
+const TRANSCRIPT_NAME = /^\d{4}-\d{2}-\d{2}-[A-Za-z0-9_-]{1,64}\.md$/;
+const SUMMARY_SUFFIX = '-summary.md';
+const PREVIEW_CHARS = 160;
+
+/** A transcript's file name — never a path, and never a summary. */
+export function isTranscriptName(name: unknown): name is string {
+  return typeof name === 'string' && TRANSCRIPT_NAME.test(name) && !name.endsWith(SUMMARY_SUFFIX);
+}
+
+function summaryPath(name: string): string {
+  if (!isTranscriptName(name)) throw new Error('invalid transcript name');
+  return path.join(transcriptDir(), name.slice(0, -'.md'.length) + SUMMARY_SUFFIX);
+}
+
+export interface TranscriptInfo {
+  name: string;
+  size: number;
+  /** ISO time the file was last written. */
+  modified: string;
+  /** The first words after the header. */
+  preview: string;
+  hasSummary: boolean;
+}
+
+function preview(markdown: string): string {
+  const rule = markdown.indexOf('\n---\n');
+  const body = rule >= 0 ? markdown.slice(rule + 5) : markdown;
+  return body.replace(/^[#>\s]+/gm, '').replace(/\s+/g, ' ').trim().slice(0, PREVIEW_CHARS);
+}
+
+/** Newest first (the name starts with the date, and session ids grow with time). */
+export async function listTranscripts(): Promise<TranscriptInfo[]> {
+  const dir = transcriptDir();
+  let files: string[];
+  try {
+    files = await fs.readdir(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+  const names = files.filter(isTranscriptName).sort().reverse();
+  const present = new Set(files);
+  return Promise.all(names.map(async name => {
+    const file = path.join(dir, name);
+    const [stat, text] = await Promise.all([fs.stat(file), fs.readFile(file, 'utf8')]);
+    return {
+      name, size: stat.size, modified: stat.mtime.toISOString(), preview: preview(text),
+      hasSummary: present.has(path.basename(summaryPath(name))),
+    };
+  }));
+}
+
+/** null when there is no such file. */
+async function readOrNull(file: string): Promise<string | null> {
+  try {
+    return await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+export async function readTranscript(name: string): Promise<string | null> {
+  if (!isTranscriptName(name)) throw new Error('invalid transcript name');
+  return readOrNull(path.join(transcriptDir(), name));
+}
+
+export async function readSummary(name: string): Promise<{ file: string; summary: string } | null> {
+  const file = summaryPath(name);
+  const summary = await readOrNull(file);
+  return summary === null ? null : { file, summary };
+}
+
+export class SummaryExistsError extends Error {}
+
+/** Writes the summary beside transcript `name`; an existing one is only replaced with `overwrite`. */
+export async function saveSummary(name: string, markdown: string, overwrite: boolean): Promise<string> {
+  const file = summaryPath(name);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, markdown, 'utf8');
+  try {
+    if (overwrite) await fs.rename(tmp, file);
+    else await fs.link(tmp, file); // fails instead of replacing a summary written in the meantime
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new SummaryExistsError('A summary already exists');
+    throw err;
+  } finally {
+    await fs.rm(tmp, { force: true });
+  }
+  return file;
+}
+
+// --- Saving the transcript -------------------------------------------------------------------------
+
 function localDate(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

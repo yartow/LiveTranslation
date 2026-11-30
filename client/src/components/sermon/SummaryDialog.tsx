@@ -1,0 +1,235 @@
+// "Summary": pick a saved transcript (or a service split over several), have the sermon translation
+// model summarise the sermon in it, and read / copy / download the result. The server writes it beside
+// the transcript as <name>-summary.md (server/lib/sermon-summary.ts).
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkBreaks from 'remark-breaks';
+import { Copy, Download, FileText, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useLatest } from '@/hooks/useLatest';
+import {
+  fetchSummary, fetchTranscripts, requestSummary, summaryBoundaries,
+  type SavedSummary, type SummaryModelSettings, type TranscriptInfo,
+} from '@/lib/sermon/summary-client';
+
+interface SummaryDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Writes this page's own transcript first; resolves its path, or null when there is nothing to save. */
+  saveCurrent: () => Promise<string | null>;
+  modelSettings: SummaryModelSettings;
+}
+
+const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
+const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
+
+const MARKDOWN_STYLE =
+  'text-sm leading-relaxed space-y-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:pt-2 [&_h2]:font-semibold ' +
+  '[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_hr]:border-border';
+
+export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSettings }: SummaryDialogProps) {
+  const [list, setList] = useState<TranscriptInfo[] | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [result, setResult] = useState<SavedSummary | null>(null);
+  const [working, setWorking] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const saveCurrentRef = useLatest(saveCurrent);
+
+  const show = useCallback((saved: SavedSummary | null) => {
+    setResult(saved);
+    setConfirmReplace(false);
+    setCopied(false);
+  }, []);
+
+  // Opening: save this page's transcript, list what there is, select it (else the newest), and show
+  // its summary at once if it has one. Closing cancels a running summary.
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setList(null);
+    setSelected([]);
+    setError('');
+    setWorking(false);
+    show(null);
+    (async () => {
+      let own = '';
+      try {
+        own = baseName(await saveCurrentRef.current() ?? '');
+      } catch (err) {
+        if (current) setError(`This page's transcript could not be saved: ${message(err)}`);
+      }
+      const transcripts = await fetchTranscripts();
+      if (!current) return;
+      setList(transcripts);
+      const first = transcripts.find(t => t.name === own) ?? transcripts[0];
+      if (!first) return;
+      setSelected([first.name]);
+      if (first.hasSummary) {
+        const saved = await fetchSummary(first.name);
+        if (current) show(saved);
+      }
+    })().catch(err => { if (current) setError(message(err)); });
+    return () => {
+      current = false;
+      abortRef.current?.abort();
+    };
+  }, [open, saveCurrentRef, show]);
+
+  const files = [...selected].sort(); // time order; the summary is named after the first
+  const existing = list?.find(t => t.name === files[0])?.hasSummary === true;
+
+  const summarise = async (overwrite: boolean) => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setWorking(true);
+    setError('');
+    show(null);
+    try {
+      const saved = await requestSummary(files, overwrite, modelSettings, controller.signal);
+      if (controller.signal.aborted) return;
+      show(saved);
+      setList(l => l?.map(t => (t.name === files[0] ? { ...t, hasSummary: true } : t)) ?? l);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(message(err));
+    } finally {
+      if (abortRef.current === controller) setWorking(false);
+    }
+  };
+
+  const view = async (name: string) => {
+    setError('');
+    if (files[0] !== name) setSelected([name]);
+    try {
+      show(await fetchSummary(name));
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  const toggle = (name: string, on: boolean) => {
+    setConfirmReplace(false);
+    setSelected(s => (on ? [...s, name] : s.filter(n => n !== name)));
+  };
+
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => setCopied(true), () => setError('Copying was not allowed by the browser'));
+  };
+
+  const download = (saved: SavedSummary) => {
+    const url = URL.createObjectURL(new Blob([saved.summary], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = baseName(saved.file);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const boundaries = result ? summaryBoundaries(result.summary) : null;
+  const replaceQuestion = confirmReplace && (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-sm" role="alert">
+      <span className="flex-1">Replace the existing summary?</span>
+      <Button size="sm" variant="destructive" onClick={() => summarise(true)} data-testid="button-summary-replace">Replace</Button>
+      <Button size="sm" variant="outline" onClick={() => setConfirmReplace(false)}>Keep it</Button>
+    </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-full max-w-[calc(100vw-2rem)] sm:max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+        <DialogHeader>
+          <DialogTitle>Sermon summary</DialogTitle>
+          <DialogDescription className="break-all">
+            {result ? `Saved as ${result.file}` : 'Choose the transcript. Tick more than one if a service was recorded in parts.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        {error && <p className="text-sm text-destructive" role="alert" data-testid="summary-error">{error}</p>}
+
+        {working ? (
+          <div className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            Summarising… this can take up to a minute.
+            <Button variant="outline" size="sm" onClick={() => { abortRef.current?.abort(); setWorking(false); }}>Cancel</Button>
+          </div>
+        ) : result && boundaries ? (
+          <>
+            <div className="min-h-0 flex-1 overflow-y-auto space-y-3 pr-1">
+              {(boundaries.start || boundaries.end) && (
+                <div className="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm space-y-1" data-testid="summary-boundaries">
+                  <p className="font-medium">Check that this is the sermon</p>
+                  <p><span className="text-muted-foreground">Starts: </span>{boundaries.start || 'not given'}</p>
+                  <p><span className="text-muted-foreground">Ends: </span>{boundaries.end || 'not given'}</p>
+                  {boundaries.confidence && <p><span className="text-muted-foreground">Confidence: </span>{boundaries.confidence}</p>}
+                </div>
+              )}
+              <div className={MARKDOWN_STYLE} data-testid="summary-text">
+                <ReactMarkdown skipHtml remarkPlugins={[remarkBreaks]} disallowedElements={['a', 'img']} unwrapDisallowed>
+                  {result.summary}
+                </ReactMarkdown>
+              </div>
+            </div>
+            {replaceQuestion}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => copy(result.summary)}><Copy className="w-3.5 h-3.5" />{copied ? 'Copied' : 'Copy'}</Button>
+              <Button size="sm" variant="outline" onClick={() => download(result)}><Download className="w-3.5 h-3.5" />Download</Button>
+              <div className="flex-1" />
+              <Button size="sm" variant="outline" onClick={() => show(null)} data-testid="button-summary-back">Other transcripts</Button>
+              <Button size="sm" variant="outline" onClick={() => setConfirmReplace(true)} data-testid="button-summary-again">Make a new one</Button>
+            </div>
+          </>
+        ) : list === null ? (
+          !error && <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+        ) : list.length === 0 ? (
+          <p className="py-6 text-sm text-muted-foreground">No saved transcripts yet. One is saved when you stop recording.</p>
+        ) : (
+          <>
+            <ul className="min-h-0 flex-1 overflow-y-auto divide-y divide-border rounded-md border border-border">
+              {list.map(t => (
+                <li key={t.name} className="flex items-start gap-3 p-3">
+                  <Checkbox
+                    id={`summary-${t.name}`}
+                    checked={selected.includes(t.name)}
+                    onCheckedChange={on => toggle(t.name, on === true)}
+                    className="mt-0.5"
+                  />
+                  <label htmlFor={`summary-${t.name}`} className="min-w-0 flex-1 cursor-pointer">
+                    <span className="block text-sm font-medium">
+                      {t.name.slice(0, 10)}
+                      <span className="font-normal text-muted-foreground">
+                        {' '}· saved {new Date(t.modified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {Math.max(1, Math.round(t.size / 1024))} KB
+                      </span>
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">{t.preview}</span>
+                  </label>
+                  {t.hasSummary && (
+                    <Button size="sm" variant="ghost" onClick={() => view(t.name)}>View summary</Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {replaceQuestion}
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                disabled={files.length === 0 || files.length > 6}
+                onClick={() => (existing ? setConfirmReplace(true) : summarise(false))}
+                data-testid="button-summarise"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Summarise
+              </Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

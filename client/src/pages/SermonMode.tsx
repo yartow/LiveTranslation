@@ -8,6 +8,7 @@ import AddToGlossaryBubble, { type SourceSelection } from '@/components/sermon/A
 import AddToGlossaryDialog, { type GlossarySaved } from '@/components/sermon/AddToGlossaryDialog';
 import SegmentGrid from '@/components/sermon/SegmentGrid';
 import SettingsDialog from '@/components/settings/SettingsDialog';
+import SummaryDialog from '@/components/sermon/SummaryDialog';
 import { useToast } from '@/hooks/use-toast';
 import { useSettings } from '@/hooks/useSettings';
 import { useDevKeyAutofill } from '@/hooks/useDevKeyAutofill';
@@ -209,9 +210,11 @@ export default function SermonMode() {
     toast({ title: 'The recording is NOT being saved', description: ARCHIVE_PROBLEM_TEXT[archive.problem], variant: 'destructive' });
   }, [archive.problem, toast]);
   // The English as markdown on this machine (data/transcripts/), saved on Stop — see useTranscriptSave.ts.
-  const { saveNow: saveTranscriptMarkdown } = useTranscriptSave({
+  const { saveNow: saveTranscriptMarkdown, saveForSummary } = useTranscriptSave({
     state, stateRef, isRecording, serviceContext: settings.sermonServiceContext, toast, savedRecordingRef: archive.savedDirRef,
   });
+  // "Summary": the sermon in a saved transcript — see SummaryDialog.tsx.
+  const [summaryOpen, setSummaryOpen] = useState(false);
   // "Add lyrics": a song from AllSongs pasted into a row — see useLyricsInsert.ts.
   const { addLyricsRow, onLyricsLink } = useLyricsInsert({ stateRef, dispatch: applyAction, pendingFocusRef, toast });
 
@@ -313,6 +316,7 @@ export default function SermonMode() {
             onRefreshAll={refreshAll}
             onAddRow={() => handleAddRow('target')}
             onSaveMarkdown={saveTranscriptMarkdown}
+            onSummary={() => setSummaryOpen(true)}
             onAddLyrics={addLyricsRow}
             autoTranslate={settings.sermonAutoTranslate}
             onToggleAutoTranslate={(v) => updateSettings({ sermonAutoTranslate: v })}
@@ -408,6 +412,20 @@ export default function SermonMode() {
           onDismiss={dismissBubble}
         />
       )}
+      <SummaryDialog
+        open={summaryOpen}
+        onOpenChange={setSummaryOpen}
+        saveCurrent={saveForSummary}
+        modelSettings={{
+          translationProvider: settings.sermonTranslationProvider,
+          model: settings.sermonModel,
+          openaiApiKey: settings.openaiApiKey,
+          anthropicApiKey: settings.anthropicApiKey,
+          ollamaBaseUrl: settings.ollamaBaseUrl,
+          ollamaModel: settings.ollamaModel,
+        }}
+      />
+
       <AddToGlossaryDialog
         selection={glossarySelection ?? suggestionSelection}
         glossaryCsv={settings.sermonGlossaryCsv}

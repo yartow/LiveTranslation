@@ -17,7 +17,10 @@ import { translateSegments, type TranslateItemResult, type SermonTranslationProv
 import { parseSermonItems } from './lib/sermon-items';
 import { parseCorrectionExamples } from './lib/sermon-prompt';
 import { addToGlossary } from './lib/glossary-add';
-import { saveTranscript, isValidSessionId } from './lib/transcript-file';
+import {
+  saveTranscript, isValidSessionId, isTranscriptName, listTranscripts, readTranscript, readSummary, saveSummary, SummaryExistsError,
+} from './lib/transcript-file';
+import { summariseSermon, summaryErrorMessage, MAX_TRANSCRIPT_CHARS } from './lib/sermon-summary';
 import { fetchSongLyrics, AllSongsError } from './lib/allsongs';
 import { applyLearnedCorrections } from './lib/asr-corrections';
 import { getInputVolume, setInputVolume, isValidInputVolume } from './lib/mac-input-volume';
@@ -456,6 +459,88 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (err) {
       console.error('[transcript-md] save failed:', err);
       res.status(500).json({ error: 'write failed' });
+    }
+  });
+
+  // Operator-only: the saved transcripts, and a sermon summary of one (or of a service split over a few),
+  // written beside the first as <name>-summary.md — sermon mode's "Summary" button, see
+  // server/lib/sermon-summary.ts. The client names files, never paths.
+  app.get('/api/sermon/transcripts', rateLimiter, async (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) {
+      return res.status(403).json({ error: 'Only available from the operator machine' });
+    }
+    try {
+      res.json({ transcripts: await listTranscripts() });
+    } catch (err) {
+      console.error('[summary] list failed:', err);
+      res.status(500).json({ error: 'Could not read the transcripts' });
+    }
+  });
+
+  app.get('/api/sermon/summary', rateLimiter, async (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) {
+      return res.status(403).json({ error: 'Only available from the operator machine' });
+    }
+    const name = req.query.file;
+    if (!isTranscriptName(name)) return res.status(400).json({ error: 'invalid file' });
+    try {
+      const found = await readSummary(name);
+      if (!found) return res.status(404).json({ error: 'No summary yet' });
+      res.json(found);
+    } catch (err) {
+      console.error('[summary] read failed:', err);
+      res.status(500).json({ error: 'Could not read the summary' });
+    }
+  });
+
+  app.post('/api/sermon/summary', rateLimiter, async (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) {
+      return res.status(403).json({ error: 'Only available from the operator machine' });
+    }
+    const { files, overwrite, translationProvider, model, openaiApiKey, anthropicApiKey, ollamaBaseUrl, ollamaModel } = req.body ?? {};
+    if (!Array.isArray(files) || files.length < 1 || files.length > 6 || !files.every(isTranscriptName)) {
+      return res.status(400).json({ error: 'Choose between 1 and 6 transcripts' });
+    }
+    if (typeof translationProvider !== 'string' || !VALID_SERMON_TRANSLATION_PROVIDERS.has(translationProvider)) {
+      return res.status(400).json({ error: 'Invalid translationProvider — must be openai, claude, or ollama' });
+    }
+    if (isBadOllamaBaseUrl(ollamaBaseUrl)) return res.status(400).json({ error: 'Invalid ollamaBaseUrl' });
+
+    // On `res`, not `req` — see /api/sermon/translate.
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+
+    const names = Array.from(new Set<string>(files)).sort(); // time order
+    try {
+      // Asked before the model call, so an existing summary costs nothing.
+      if (overwrite !== true && await readSummary(names[0])) {
+        return res.status(409).json({ error: 'A summary already exists' });
+      }
+      const parts = [];
+      for (const name of names) {
+        const text = await readTranscript(name);
+        if (text === null) return res.status(404).json({ error: `${name} no longer exists` });
+        parts.push({ name, text });
+      }
+      if (parts.reduce((n, p) => n + p.text.length, 0) > MAX_TRANSCRIPT_CHARS) {
+        return res.status(400).json({ error: 'These transcripts are too long to summarise in one go' });
+      }
+      const summary = await summariseSermon(parts, {
+        provider: translationProvider as SermonTranslationProvider,
+        model: typeof model === 'string' ? model || undefined : undefined,
+        openaiApiKey: openaiApiKey || undefined,
+        anthropicApiKey: anthropicApiKey || undefined,
+        ollamaBaseUrl: ollamaBaseUrl || undefined,
+        ollamaModel: ollamaModel || undefined,
+      }, controller.signal);
+      if (controller.signal.aborted) return; // cancelled: write nothing
+      const file = await saveSummary(names[0], summary, overwrite === true);
+      res.json({ file, summary });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof SummaryExistsError) return res.status(409).json({ error: err.message });
+      console.error('[summary] failed:', err);
+      res.status(502).json({ error: summaryErrorMessage(err) });
     }
   });
 
