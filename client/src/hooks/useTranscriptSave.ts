@@ -5,6 +5,7 @@
 //    chunk and its translation land after Stop (same timing as useSessionArchive's snapshot).
 //  - After a stop, while not recording: every later change re-saves, debounced, silently.
 //  - saveNow(): the toolbar's "Save .md" — saves and also downloads the file in the browser.
+//  - saveForSummary(): writes the file for the "Summary" dialog (SummaryDialog.tsx), silently.
 // Never blocks or fails a Stop: errors are a toast (or a console warning for the silent saves).
 
 import { useCallback, useEffect, useRef } from 'react';
@@ -49,7 +50,7 @@ export function useTranscriptSave(opts: {
   toast: Toast;
   /** Set when the recording was saved to disk: its folder is named in the same toast (only one shows at a time). */
   savedRecordingRef?: React.MutableRefObject<string | null>;
-}): { saveNow: () => void } {
+}): { saveNow: () => void; saveForSummary: () => Promise<string | null> } {
   const { state, stateRef, isRecording, toast, savedRecordingRef } = opts;
   const serviceRef = useLatest(opts.serviceContext);
   const toastRef = useLatest(toast);
@@ -131,5 +132,7 @@ export function useTranscriptSave(opts: {
     );
   }, [build, save, toastRef]);
 
-  return { saveNow };
+  const saveForSummary = useCallback(() => save(true), [save]);
+
+  return { saveNow, saveForSummary };
 }

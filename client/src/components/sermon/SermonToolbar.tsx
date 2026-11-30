@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Circle, Download, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Settings, Square, Users } from 'lucide-react';
+import { Circle, Download, FileText, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Settings, Square, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -23,6 +23,8 @@ interface SermonToolbarProps {
   onAddRow: () => void;
   /** Saves the English as markdown (data/transcripts/) and downloads it — see useTranscriptSave.ts. */
   onSaveMarkdown: () => void;
+  /** Opens the sermon summary dialog — see SummaryDialog.tsx. */
+  onSummary: () => void;
   /** Adds a row to paste an AllSongs song link into — see useLyricsInsert.ts. */
   onAddLyrics: () => void;
   autoTranslate: boolean;
@@ -80,7 +82,7 @@ function ToggleChip({ on, onClick, icon, label, title, testId }: {
 }
 
 export default function SermonToolbar({
-  isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onAddLyrics,
+  isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onSummary, onAddLyrics,
   autoTranslate, onToggleAutoTranslate, maxLatencySecs, onChangeMaxLatencySecs,
   saveRecording, saveRecordingForced, onToggleSaveRecording, saveRecordingProblem,
   listenerCount, listenersByLang, listenersEnabled, onToggleListeners, onOpenSettings, serviceContext, onChangeServiceContext, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
@@ -267,6 +269,17 @@ export default function SermonToolbar({
       >
         <Download className="w-3.5 h-3.5" />
         Save .md
+      </Button>
+
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onSummary}
+        data-testid="open-summary"
+        title="Summarise the sermon from a saved transcript"
+      >
+        <FileText className="w-3.5 h-3.5" />
+        Summary
       </Button>
 
       <Popover open={isListenerPopoverOpen} onOpenChange={setIsListenerPopoverOpen}>
