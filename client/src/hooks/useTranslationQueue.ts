@@ -62,6 +62,8 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
   // recording session) can cancel any still-in-flight translate calls
   // instead of letting them dangle.
   const activeControllersRef = useRef(new Set<AbortController>());
+  // Batches the operator stopped by hand (stopAll): their abort is reported as "Stopped", not as a timeout.
+  const stoppedSignalsRef = useRef(new WeakSet<AbortSignal>());
   // Planned passages (service context) whose reading has already been caught or announced, so each
   // is only waited for once. Forgotten when the operator changes the list.
   const plannedUsedRef = useRef(new Set<string>());
@@ -204,7 +206,9 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
         }
       }
     } catch (err) {
-      const message = err instanceof Error && err.name === 'AbortError'
+      const message = stoppedSignalsRef.current.has(signal)
+        ? 'Stopped — click to translate this row again'
+        : err instanceof Error && err.name === 'AbortError'
         ? 'Translation request timed out'
         : err instanceof Error ? err.message : 'Translation request failed';
       stats?.translateError(/rate limit|429/i.test(message), Date.now());
@@ -243,6 +247,15 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
     runBatch(dirty);
   }, [runBatch, stateRef]);
 
+  // Cuts every translate call that is running. The server aborts its model calls when the connection closes
+  // (routes.ts), so this really stops the spending; the rows turn red ("Stopped") and are not retried on their own.
+  const stopAll = useCallback(() => {
+    for (const c of Array.from(activeControllersRef.current)) {
+      stoppedSignalsRef.current.add(c.signal);
+      c.abort();
+    }
+  }, []);
+
   const refreshOne = useCallback((id: string | null) => {
     if (id) runBatch([id]);
   }, [runBatch]);
@@ -266,5 +279,5 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
     return () => clearInterval(interval);
   }, [hasWork, autoTranslate, runBatch, autoTranslateRef, configRef, stateRef]);
 
-  return { refreshAll, refreshOne };
+  return { refreshAll, refreshOne, stopAll };
 }

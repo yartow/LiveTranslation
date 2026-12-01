@@ -4,6 +4,7 @@ import SermonToolbar from '@/components/sermon/SermonToolbar';
 import AudioBar from '@/components/sermon/AudioBar';
 import MicAlertBanner from '@/components/sermon/MicAlertBanner';
 import RestoreBanner from '@/components/sermon/RestoreBanner';
+import ServerDownBanner from '@/components/sermon/ServerDownBanner';
 import AddToGlossaryBubble, { type SourceSelection } from '@/components/sermon/AddToGlossaryBubble';
 import AddToGlossaryDialog, { type GlossarySaved } from '@/components/sermon/AddToGlossaryDialog';
 import SegmentGrid from '@/components/sermon/SegmentGrid';
@@ -77,7 +78,7 @@ export default function SermonMode() {
   const [pipelineStats] = useState(() => new PipelineStats());
   // Words Whisper was unsure about (MLX engine) -> "check" chips under the Dutch cells.
   const [confidenceStore] = useState(() => new ConfidenceStore());
-  const { refreshAll, refreshOne } = useTranslationQueue({
+  const { refreshAll, refreshOne, stopAll } = useTranslationQueue({
     state, autoTranslate: settings.sermonAutoTranslate,
     stateRef, dispatch: applyAction, configRef: translationConfigRef, autoTranslateRef, flushersRef, stats: pipelineStats,
   });
@@ -98,7 +99,7 @@ export default function SermonMode() {
     ),
     [settings.listenerLanguages, settings.ollamaBaseUrl, settings.ollamaModel, settings.sermonGlossaryEnabled, settings.sermonGlossaryCsv],
   );
-  const { listenerCount, listenersByLang, translationErrors } = useListenerBroadcast(stateRef, state, listenersEnabled, listenerConfig);
+  const { listenerCount, listenersByLang, translationErrors, serverReachable } = useListenerBroadcast(stateRef, state, listenersEnabled, listenerConfig);
   // Say so when a listener language stops translating (bad key, rate limit) — the phones fall back to English.
   const reportedErrorsRef = useRef<Record<string, string>>({});
   useEffect(() => {
@@ -258,6 +259,7 @@ export default function SermonMode() {
   }, [applyAction, toast, suggestionBeingAdded, dismissSuggestion, stateRef]);
 
   const dirtyCount = useMemo(() => selectDirtyIds(state).length, [state]);
+  const translatingCount = useMemo(() => state.ids.filter(id => state.byId[id].status === 'TRANSLATING').length, [state]);
 
   const { restoreOffer, handleRestore, handleDiscardRestore } = useAutosaveRestore(state, stateRef, applyAction);
 
@@ -313,6 +315,8 @@ export default function SermonMode() {
               }
             }}
             dirtyCount={dirtyCount}
+            translatingCount={translatingCount}
+            onStopTranslating={stopAll}
             onRefreshAll={refreshAll}
             onAddRow={() => handleAddRow('target')}
             onSaveMarkdown={saveTranscriptMarkdown}
@@ -330,7 +334,6 @@ export default function SermonMode() {
             listenersByLang={listenersByLang}
             listenersEnabled={listenersEnabled}
             onToggleListeners={() => setListenersEnabled(v => !v)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
             serviceContext={settings.sermonServiceContext}
             onChangeServiceContext={(next) => updateSettings({ sermonServiceContext: next })}
             suggestions={suggestions}
@@ -379,6 +382,7 @@ export default function SermonMode() {
           </div>
         )}
       </div>
+      {!serverReachable && <ServerDownBanner canStart={import.meta.env.PROD} />}
       {restoreOffer && (
         <RestoreBanner rows={restoreOffer.rows} savedAt={restoreOffer.savedAt} hasCurrentRows={state.ids.length > 0} onRestore={handleRestore} onDiscard={handleDiscardRestore} />
       )}

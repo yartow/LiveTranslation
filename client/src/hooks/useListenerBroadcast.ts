@@ -122,6 +122,12 @@ export interface ListenerBroadcastInfo {
   listenersByLang: Record<string, number>;
   /** Languages whose translation is failing right now -> short reason (e.g. "API key missing or invalid"). */
   translationErrors: Record<string, string>;
+  /**
+   * False once the operator socket has failed to connect (the server is not running) and until it connects again.
+   * Starts true: a page that has not tried yet must not flash a warning. It reuses the socket's own reconnect
+   * loop, so there is no extra timer on an idle page.
+   */
+  serverReachable: boolean;
 }
 
 /**
@@ -139,6 +145,7 @@ export function useListenerBroadcast(
   const [listenerCount, setListenerCount] = useState(0);
   const [listenersByLang, setListenersByLang] = useState<Record<string, number>>({});
   const [translationErrors, setTranslationErrors] = useState<Record<string, string>>({});
+  const [serverReachable, setServerReachable] = useState(true);
   const configJson = config ? JSON.stringify(config) : '';
   const configJsonRef = useRef(configJson);
   configJsonRef.current = configJson;
@@ -165,6 +172,7 @@ export function useListenerBroadcast(
 
       ws.onopen = () => {
         reconnectAttemptsRef.current = 0;
+        setServerReachable(true);
         // Languages first, so the hub knows what to translate before the backlog arrives.
         if (configJsonRef.current) ws.send(configJsonRef.current);
         // Full resync — see computeBatch's `force` doc comment. A 'sync'
@@ -200,6 +208,7 @@ export function useListenerBroadcast(
         setListenerCount(0);
         setListenersByLang({});
         if (closedRef.current) return;
+        setServerReachable(false);
         const delay = backoffDelay(reconnectAttemptsRef.current);
         reconnectAttemptsRef.current++;
         reconnectTimerRef.current = setTimeout(connect, delay);
@@ -261,5 +270,5 @@ export function useListenerBroadcast(
     }
   }, [state, enabled]);
 
-  return { listenerCount, listenersByLang, translationErrors };
+  return { listenerCount, listenersByLang, translationErrors, serverReachable };
 }
