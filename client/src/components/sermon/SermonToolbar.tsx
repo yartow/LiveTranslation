@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Circle, Download, FileText, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Settings, Square, Users } from 'lucide-react';
+import { Circle, Download, FileText, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Square, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -44,7 +44,9 @@ interface SermonToolbarProps {
   /** "Send to listeners" switch — independent of recording and of auto-translate. */
   listenersEnabled: boolean;
   onToggleListeners: () => void;
-  onOpenSettings: () => void;
+  /** Rows being translated right now; the Stop button shows while there are any. */
+  translatingCount: number;
+  onStopTranslating: () => void;
   /** "Today's service" — see ServiceContextPopover. */
   serviceContext: ServiceContext;
   onChangeServiceContext: (next: ServiceContext) => void;
@@ -85,7 +87,7 @@ export default function SermonToolbar({
   isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onSummary, onAddLyrics,
   autoTranslate, onToggleAutoTranslate, maxLatencySecs, onChangeMaxLatencySecs,
   saveRecording, saveRecordingForced, onToggleSaveRecording, saveRecordingProblem,
-  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, onOpenSettings, serviceContext, onChangeServiceContext, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
+  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, translatingCount, onStopTranslating, serviceContext, onChangeServiceContext, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
 }: SermonToolbarProps) {
   const refreshHint = isMac ? '⌘⇧⏎' : 'Ctrl+Shift+Enter';
   const [isListenerPopoverOpen, setIsListenerPopoverOpen] = useState(false);
@@ -135,6 +137,19 @@ export default function SermonToolbar({
         Refresh {dirtyCount > 0 && `(${dirtyCount})`}
         <kbd className="ml-1 hidden sm:inline text-[10px] text-muted-foreground border rounded px-1 py-0.5">{refreshHint}</kbd>
       </Button>
+
+      {translatingCount > 0 && (
+        <Button
+          variant="destructive"
+          size="sm"
+          onClick={onStopTranslating}
+          data-testid="button-stop-translating"
+          title="Cancel the translations that are running now (no more tokens are spent on them)"
+        >
+          <Square className="w-3.5 h-3.5 fill-current" />
+          Stop translating ({translatingCount})
+        </Button>
+      )}
 
       <Button
         variant="outline"
@@ -299,14 +314,6 @@ export default function SermonToolbar({
         </PopoverContent>
       </Popover>
 
-      <button
-        onClick={onOpenSettings}
-        className="text-muted-foreground hover:text-foreground p-2 rounded-md transition-colors"
-        aria-label="Sermon mode settings"
-        data-testid="button-sermon-settings"
-      >
-        <Settings className="w-4 h-4" />
-      </button>
     </div>
   );
 }

@@ -32,8 +32,23 @@ rm -rf "$APP"
 # The app starts the server, then opens it as an app window. The window helper is copied into the app, so
 # it does not depend on what the started folder has checked out.
 OPENER="$APP/Contents/Resources/open-app-window.sh"
-osacompile -o "$APP" -e "do shell script \"(NO_OPEN=1 '$LAUNCH' && '$OPENER' '$URL') >/dev/null 2>&1 &\""
+# `cttay://start` (the page's "Start service" button, shown when the server is down) starts the server only:
+# the page that asked is already open, so no second window.
+osacompile -o "$APP" \
+  -e "on run" \
+  -e "do shell script \"(NO_OPEN=1 '$LAUNCH' && '$OPENER' '$URL') >/dev/null 2>&1 &\"" \
+  -e "end run" \
+  -e "on open location theURL" \
+  -e "do shell script \"(NO_OPEN=1 '$LAUNCH') >/dev/null 2>&1 &\"" \
+  -e "end open location"
 cp "$SCRIPT_DIR/open-app-window.sh" "$OPENER"
+PB=/usr/libexec/PlistBuddy
+"$PB" -c 'Delete :CFBundleURLTypes' "$APP/Contents/Info.plist" 2>/dev/null || true
+"$PB" -c 'Add :CFBundleURLTypes array' \
+      -c 'Add :CFBundleURLTypes:0 dict' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLName string nl.cttay.start' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string cttay' "$APP/Contents/Info.plist"
 "$SCRIPT_DIR/set-app-icon.sh" "$APP" "$SCRIPT_DIR/../assets/launcher-icons/live.icns" # also signs the app
 echo "Installed $APP — double-click it, or drag it to the Dock."
 
