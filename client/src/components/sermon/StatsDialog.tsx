@@ -160,6 +160,10 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
                 </p>
               );
             })}
+            {(stats?.passages ?? []).length === 0 && tags('bible_book').length > 0 && (
+              // An analysis made before passages were stored: only the book names exist. Analyse again for chapters.
+              <p><span className="text-muted-foreground">Bible books:</span> {tags('bible_book').join(', ')} <span className="text-xs text-muted-foreground">(chapters: analyse again)</span></p>
+            )}
             {(['theme', 'topic', 'motif'] as const).map(kind => tags(kind).length > 0 && (
               <p key={kind}>
                 <span className="text-muted-foreground">{{ theme: 'Themes', topic: 'Topics', motif: 'Motifs' }[kind]}:</span> {tags(kind).join(', ')}

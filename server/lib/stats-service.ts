@@ -59,28 +59,31 @@ export interface AnalysisMeta {
 
 /** Stores one analysis (replacing the previous one of the same service) and returns what the dialog shows. */
 export function saveAnalysis(serviceId: string, result: AnalysisResult, meta: AnalysisMeta, db: StatsDb): ServiceStatsResponse {
-  db.updateService(serviceId, {
-    serviceDate: meta.serviceDate,
-    title: meta.title,
-    passages: meta.passages,
-    preacher: result.preacher,
-    preacherSource: result.preacherSource,
-    recordingSeconds: meta.recordingSeconds,
-    sermonSeconds: result.sermonSeconds,
-    sermonTiming: result.sermonTiming,
-    sermonWordsNl: result.sermonWordsNl,
-    sermonWordsEn: result.sermonWordsEn,
-    sermonRowFirst: result.sermonRowFirst,
-    sermonRowLast: result.sermonRowLast,
-    rowCount: result.rowCount,
-    boundaryConfidence: result.boundaryConfidence,
-    mainTheme: result.analysis.mainTheme,
-    summaryText: result.analysis.summary,
-    analysedAt: new Date().toISOString(),
-    analysisProvider: meta.provider,
-    analysisModel: meta.model,
+  // One transaction: a failure in the last step must not leave the new record with the old tags or passages.
+  db.transaction(() => {
+    db.updateService(serviceId, {
+      serviceDate: meta.serviceDate,
+      title: meta.title,
+      passages: meta.passages,
+      preacher: result.preacher,
+      preacherSource: result.preacherSource,
+      recordingSeconds: meta.recordingSeconds,
+      sermonSeconds: result.sermonSeconds,
+      sermonTiming: result.sermonTiming,
+      sermonWordsNl: result.sermonWordsNl,
+      sermonWordsEn: result.sermonWordsEn,
+      sermonRowFirst: result.sermonRowFirst,
+      sermonRowLast: result.sermonRowLast,
+      rowCount: result.rowCount,
+      boundaryConfidence: result.boundaryConfidence,
+      mainTheme: result.analysis.mainTheme,
+      summaryText: result.analysis.summary,
+      analysedAt: new Date().toISOString(),
+      analysisProvider: meta.provider,
+      analysisModel: meta.model,
+    });
+    db.replaceTags(serviceId, tagsFrom(result.analysis));
+    db.replacePassages(serviceId, result.passages);
   });
-  db.replaceTags(serviceId, tagsFrom(result.analysis));
-  db.replacePassages(serviceId, result.passages);
   return statsFor(serviceId, db);
 }

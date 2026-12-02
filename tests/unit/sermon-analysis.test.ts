@@ -10,7 +10,7 @@ import {
   activeOverlapSeconds, analyseService, countWords, parseAnalysis, tagsFrom, type AnalysisRow,
 } from '../../server/lib/sermon-analysis';
 import { parseAnalysisRequest } from '../../server/lib/analysis-request';
-import { BIBLE_BOOK_NAMES, bookNumberFor, passageLabel } from '../../shared/bible-book-names';
+import { BIBLE_BOOK_NAMES, CHAPTER_COUNTS, bookNumberFor, chapterExists, passageLabel } from '../../shared/bible-book-names';
 import { BIBLE_BOOKS } from '../../client/src/lib/sermon/bible-books.generated';
 import { plannedPassageRefs } from '../../client/src/lib/sermon/stats-client';
 import { saveAnalysis, statsFor } from '../../server/lib/stats-service';
@@ -160,6 +160,64 @@ describe('Bible passages: book AND chapter', () => {
     expect(bookNumberFor('Hezekiah')).toBeNull();
   });
 
+  it('also reads written-out numbers and long titles', () => {
+    expect(bookNumberFor('First Corinthians')).toBe(46);
+    expect(bookNumberFor('Second Peter')).toBe(61);
+    expect(bookNumberFor('Third John')).toBe(64);
+    expect(bookNumberFor('2nd Timothy')).toBe(55);
+    expect(bookNumberFor('The Psalms')).toBe(19);
+    expect(bookNumberFor('The Book of Psalms')).toBe(19);
+    expect(bookNumberFor('Acts of the Apostles')).toBe(44);
+    expect(bookNumberFor('Revelation of Jesus Christ')).toBe(66);
+    expect(bookNumberFor('The Second Book of Kings')).toBe(12);
+    expect(bookNumberFor('John')).toBe(43);
+    expect(bookNumberFor('Jude')).toBe(65);
+    expect(bookNumberFor('I Samuel')).toBe(9);
+  });
+
+  it('knows how many chapters each book has', () => {
+    expect(CHAPTER_COUNTS).toHaveLength(66);
+    expect(CHAPTER_COUNTS.reduce((a, b) => a + b, 0)).toBe(1189);
+    expect(chapterExists(31, 1)).toBe(true); // Obadiah 1
+    expect(chapterExists(31, 2)).toBe(false);
+    expect(chapterExists(19, 150)).toBe(true);
+    expect(chapterExists(19, 151)).toBe(false);
+    expect(chapterExists(0, 1)).toBe(false);
+    expect(chapterExists(45, 0)).toBe(false);
+  });
+
+  it('drops a chapter the book does not have, from the model and from the typed passages', () => {
+    const a = parseAnalysis(JSON.stringify({ mainTheme: 'x', biblePassages: [{ book: 'Obadiah', chapter: 50 }, { book: 'Jude', chapter: 12 }, { book: 'Obadiah', chapter: 1 }] }));
+    expect(a.passages.map(p => passageLabel(p))).toEqual(['Obadiah 1']);
+    const p = parseAnalysisRequest({ rows: [{ en: 'x' }], plannedPassages: [{ bookNumber: 31, chapter: 50 }, { bookNumber: 31, chapter: 1 }] })!;
+    expect(p.analysis.plannedPassages).toEqual([{ bookNumber: 31, chapter: 1, verseStart: null, verseEnd: null }]);
+  });
+
+  it('lets the main text win when the model lists the same passage as quoted first', () => {
+    const a = parseAnalysis(JSON.stringify({ mainTheme: 'x', biblePassages: [
+      { book: 'Romans', chapter: 8, verseStart: 1, verseEnd: 11, role: 'quoted' },
+      { book: 'Romans', chapter: 8, verseStart: 1, verseEnd: 11, role: 'main' },
+    ] }));
+    expect(a.passages).toHaveLength(1);
+    expect(a.passages[0].role).toBe('main');
+  });
+
+  it('writes the whole analysis in one transaction: a failing step leaves the old record', async () => {
+    const db = openStatsDb(':memory:');
+    const meta = { serviceDate: '2026-12-06', title: 'First', passages: '', recordingSeconds: null, provider: 'claude', model: '' };
+    model.replies = ['{"start":1,"end":2,"confidence":"high"}', '{"mainTheme":"grace","topics":["a"],"biblePassages":[{"book":"John","chapter":1,"role":"main"}]}'];
+    const good = await analyseService({ rows: rows().slice(0, 2), activity: [], recordingSeconds: null, typedPreacher: '' }, opts);
+    saveAnalysis('svc', good, meta, db);
+
+    const broken = { ...good, analysis: { ...good.analysis, mainTheme: 'changed', topics: ['b'] }, passages: [{ ...good.passages[0], bookNumber: null as unknown as number }] };
+    expect(() => saveAnalysis('svc', broken, { ...meta, title: 'Second' }, db)).toThrow();
+    const after = statsFor('svc', db);
+    expect(after.service).toMatchObject({ title: 'First', mainTheme: 'grace' });
+    expect(after.tags.map(t => t.value)).toContain('a');
+    expect(after.passages.map(p => p.label)).toEqual(['John 1']);
+    db.close();
+  });
+
   it('labels a chapter, a verse and a range', () => {
     expect(passageLabel({ bookNumber: 45, chapter: 8, verseStart: null, verseEnd: null })).toBe('Romans 8');
     expect(passageLabel({ bookNumber: 45, chapter: 8, verseStart: 28, verseEnd: null })).toBe('Romans 8:28');
@@ -186,7 +244,7 @@ describe('Bible passages: book AND chapter', () => {
     const planned = [{ bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 }];
     const result = await analyseService({ rows: rows().slice(0, 2), activity: [], recordingSeconds: null, typedPreacher: '', plannedPassages: planned }, opts);
     const stored = saveAnalysis('svc', result, meta, db);
-    expect(stored.passages.map(p => `${p.source}:${p.label}`)).toEqual(['main:Romans 8:1-11', 'quoted:Genesis 3', 'planned:Romans 8:1-11']);
+    expect(stored.passages.map(p => `${p.source}:${p.label}`)).toEqual(['main:Romans 8:1-11', 'quoted:Genesis 3', 'planned:Romans 8:1-11']); // a planned passage is kept beside the preached one
     expect(stored.passages[0]).toMatchObject({ bookNumber: 45, book: 'romans', chapter: 8, verseStart: 1, verseEnd: 11 });
     expect(stored.passages[1]).toMatchObject({ book: 'genesis', chapter: 3, verseStart: null });
 

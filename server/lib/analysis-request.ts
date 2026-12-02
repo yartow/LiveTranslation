@@ -2,7 +2,7 @@
 // "Today's service" fields. Everything is re-typed field by field and length-capped, like parseSermonItems.
 
 import type { AnalysisInput, AnalysisRow, ActiveInterval } from './sermon-analysis';
-import { BIBLE_BOOK_NAMES, type PassageRef } from '../../shared/bible-book-names';
+import { BIBLE_BOOK_NAMES, chapterExists, type PassageRef } from '../../shared/bible-book-names';
 
 const MAX_ROWS = 5000;
 const MAX_TEXT = 100_000;
@@ -48,7 +48,7 @@ export function parseAnalysisRequest(body: unknown): ParsedAnalysisRequest | nul
       const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
       const bookNumber = p.bookNumber, chapter = p.chapter;
       if (typeof bookNumber !== 'number' || !Number.isInteger(bookNumber) || bookNumber < 1 || bookNumber > BIBLE_BOOK_NAMES.length) continue;
-      if (typeof chapter !== 'number' || !Number.isInteger(chapter) || chapter < 1 || chapter > 150) continue;
+      if (typeof chapter !== 'number' || !chapterExists(bookNumber, chapter)) continue;
       const verse = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 176 ? v : null);
       const verseStart = verse(p.verseStart);
       const verseEnd = verseStart !== null ? verse(p.verseEnd) : null;
