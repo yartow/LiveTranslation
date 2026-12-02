@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { ActiveInterval } from '@/lib/sermon/activity';
 import type { ServiceContext } from '@/lib/sermon/service-context';
 import {
-  fetchStats, formatDuration, formatUsd, requestAnalysis, type AnalysisRowDto, type ServiceStatsDto,
+  fetchStats, formatDuration, formatUsd, plannedPassageRefs, requestAnalysis, type AnalysisRowDto, type ServiceStatsDto,
 } from '@/lib/sermon/stats-client';
 
 export interface StatsModelSettings {
@@ -81,6 +81,7 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
         activity: activity.intervals,
         recordingSeconds: activity.intervals.length > 0 ? activity.seconds : null,
         serviceContext: { title: serviceContext.title, preacher: serviceContext.preacher, passages: serviceContext.passages },
+        plannedPassages: plannedPassageRefs(serviceContext.passages),
         serviceDate: today(),
         translationProvider: modelSettings.translationProvider,
         model: modelSettings.model || undefined,
@@ -151,9 +152,21 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
           <div className="space-y-2 text-sm" data-testid="stats-analysis">
             <p><span className="text-muted-foreground">Preacher:</span> {preacher}</p>
             {service?.mainTheme && <p><span className="text-muted-foreground">Main theme:</span> {service.mainTheme}</p>}
-            {(['theme', 'topic', 'motif', 'bible_book'] as const).map(kind => tags(kind).length > 0 && (
+            {(['main', 'quoted', 'planned'] as const).map(source => {
+              const list = (stats?.passages ?? []).filter(p => p.source === source);
+              return list.length > 0 && (
+                <p key={source}>
+                  <span className="text-muted-foreground">{{ main: 'Preached from', quoted: 'Also quoted', planned: 'Planned passages' }[source]}:</span> {list.map(p => p.label).join(', ')}
+                </p>
+              );
+            })}
+            {(stats?.passages ?? []).length === 0 && tags('bible_book').length > 0 && (
+              // An analysis made before passages were stored: only the book names exist. Analyse again for chapters.
+              <p><span className="text-muted-foreground">Bible books:</span> {tags('bible_book').join(', ')} <span className="text-xs text-muted-foreground">(chapters: analyse again)</span></p>
+            )}
+            {(['theme', 'topic', 'motif'] as const).map(kind => tags(kind).length > 0 && (
               <p key={kind}>
-                <span className="text-muted-foreground">{{ theme: 'Themes', topic: 'Topics', motif: 'Motifs', bible_book: 'Bible books' }[kind]}:</span> {tags(kind).join(', ')}
+                <span className="text-muted-foreground">{{ theme: 'Themes', topic: 'Topics', motif: 'Motifs' }[kind]}:</span> {tags(kind).join(', ')}
               </p>
             ))}
             {service?.summaryText && <p className="text-muted-foreground">{service.summaryText}</p>}
