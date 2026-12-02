@@ -179,6 +179,12 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
 
       <div className="flex-1 min-w-0 group-data-[collapsed=target]/grid:hidden">
         <TargetCell segment={segment} dispatch={dispatch} activeSegmentIdRef={activeSegmentIdRef} onEnterNext={onEnterNext} onLyricsLink={onLyricsLink} />
+        {segment.status === 'ERROR' && segment.error && (
+          // Shown as text, not only as a tooltip: tooltips do not appear reliably in the app window.
+          <p className="px-2 pb-1 text-xs text-destructive" role="alert" data-testid={`error-text-${segment.id}`}>
+            {segment.error}
+          </p>
+        )}
       </div>
 
       <div className="flex items-center md:items-start justify-end md:justify-center gap-1.5 md:w-14 shrink-0 px-2 md:px-0 py-1 md:py-2.5">

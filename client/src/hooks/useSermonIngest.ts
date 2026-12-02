@@ -6,6 +6,7 @@ import { initIngestState, appendChunk, finalizeBuffer, releaseProvisional, tick 
 import { canWriteLive, type SegmentAction, type SegmentStoreState } from '@/lib/sermon/segment-store';
 import { SERMON_VAD_SILENCE_MS, SERMON_MIN_CHUNK_MS, SERMON_MAX_CHUNK_MS } from '@/lib/sermon/chunk-limits';
 import type { SermonTranslationProvider } from '@/hooks/useSettings';
+import { ActivityTracker, type ActiveInterval } from '@/lib/sermon/activity';
 
 export interface SermonIngestArgs {
   dispatch: React.Dispatch<SegmentAction>;
@@ -93,6 +94,8 @@ export function useSermonIngest(args: SermonIngestArgs) {
   const backendRef = useRef<ChunkBasedTranscription | null>(null);
   const ingestStateRef = useRef(initIngestState());
   const tokenToIdRef = useRef(new Map<string, string>());
+  // When the microphone was really recording (pauses left out) — the Stats dialog's "Duration of recording".
+  const activityRef = useRef(new ActivityTracker());
   const liveSeqRef = useRef(0);
   // Bumped on every start() and folded into every live id — this is what
   // stops a stop/restart within the same page load from re-emitting `live-0`
@@ -271,12 +274,14 @@ export function useSermonIngest(args: SermonIngestArgs) {
         const stillRecording = !!backend?.active && backendRef.current === backend;
         argsRef.current.onError(message, stillRecording);
         if (stillRecording) return;
+        activityRef.current.end(Date.now());
         setIsRecording(false);
         setIsPaused(false);
         setIsProcessing(false);
       },
       onClose: () => {
         if (!isCurrent()) return;
+        activityRef.current.end(Date.now());
         setIsRecording(false);
         setIsPaused(false);
       },
@@ -292,6 +297,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
 
     const created = new ChunkBasedTranscription(events, (a.chunkDurationSecs ?? 5) * 1000);
     backend = created;
+    created.setServiceId(a.stateRef.current.sessionId);
     created.setOutputMode('correct-only');
     created.setChunkLimits(SERMON_MIN_CHUNK_MS, SERMON_MAX_CHUNK_MS);
     created.setRawAudioCapture(a.rawAudioCapture ?? true);
@@ -322,6 +328,8 @@ export function useSermonIngest(args: SermonIngestArgs) {
         ollamaModel: a.ollamaModel,
         archive: a.saveRecording ?? false,
       });
+      activityRef.current.forSession(a.stateRef.current.sessionId);
+      activityRef.current.begin(Date.now());
       setIsRecording(true);
     } catch (err) {
       argsRef.current.onError(err instanceof Error ? err.message : 'Could not start recording', false);
@@ -336,6 +344,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
   const stop = useCallback(async () => {
     const backend = backendRef.current;
     backendRef.current = null;
+    activityRef.current.end(Date.now());
     setIsRecording(false);
     setIsPaused(false);
     // backend.stop() drains in-flight chunks (up to 20 s), so their text is in the buffer by the time
@@ -357,12 +366,14 @@ export function useSermonIngest(args: SermonIngestArgs) {
   const pause = useCallback(() => {
     if (!backendRef.current) return;
     backendRef.current.pause();
+    activityRef.current.end(Date.now());
     setIsPaused(true);
   }, []);
 
   const resume = useCallback(() => {
     if (!backendRef.current) return;
     backendRef.current.resume();
+    activityRef.current.begin(Date.now());
     setIsPaused(false);
   }, []);
 
@@ -391,5 +402,13 @@ export function useSermonIngest(args: SermonIngestArgs) {
     return () => { backendRef.current?.stop(); };
   }, []);
 
-  return { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive };
+  // The recording's active periods for this service, read when the Stats dialog opens (nothing re-renders for them).
+  const getActivity = useCallback((sessionId: string): { intervals: ActiveInterval[]; seconds: number } => {
+    const tracker = activityRef.current;
+    if (!tracker.matches(sessionId)) return { intervals: [], seconds: 0 };
+    const now = Date.now();
+    return { intervals: tracker.intervals(now), seconds: tracker.seconds(now) };
+  }, []);
+
+  return { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive, getActivity };
 }

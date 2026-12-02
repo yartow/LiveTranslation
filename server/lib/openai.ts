@@ -7,8 +7,9 @@ import { languageName } from './llm/languages';
 import { parseJsonResponse } from './llm/json';
 import { buildContextSection } from './llm/context';
 import { timeoutSignal } from './llm/timeout';
+import { meteredFetch } from './usage-meter';
 
-const sharedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const sharedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, fetch: meteredFetch('openai') });
 
 // LRU cache for per-user OpenAI clients. Keyed by SHA-256 of the API key so
 // raw keys are never stored as Map keys. Max 50 entries; oldest evicted first.
@@ -31,7 +32,7 @@ export function client(apiKey?: string): OpenAI {
   if (clientCache.size >= MAX_CLIENTS) {
     clientCache.delete(clientCache.keys().next().value!);
   }
-  const c = new OpenAI({ apiKey });
+  const c = new OpenAI({ apiKey, fetch: meteredFetch('openai') });
   clientCache.set(hash, c);
   return c;
 }

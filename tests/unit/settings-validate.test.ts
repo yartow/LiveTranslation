@@ -137,7 +137,7 @@ describe('sanitizeSettings', () => {
     expect(s.sermonServiceContext.title).toBe('Preek');
     expect(s.sermonServiceContext.passages).toBe('');
     expect(s.sermonServiceContext.notes.length).toBe(2000);
-    expect(load({ sermonServiceContext: 'garbage' }).sermonServiceContext).toEqual({ title: '', passages: '', terms: '', notes: '' });
+    expect(load({ sermonServiceContext: 'garbage' }).sermonServiceContext).toEqual({ title: '', preacher: '', passages: '', terms: '', notes: '' });
   });
 
   it('does not mutate its input', () => {

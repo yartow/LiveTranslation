@@ -10,6 +10,8 @@ import { client as openaiClient } from './openai';
 import { makeClient as ollamaClient, OLLAMA_NO_THINKING, DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL } from './ollama';
 import { postAnthropicMessage } from './anthropic';
 import { timeoutSignal } from './llm/timeout';
+import type { ProviderName } from './llm/provider-error';
+import { describeProviderError } from './llm/provider-error';
 import type { SermonTranslationProvider } from './sermon-translate';
 
 /** All selected transcripts together. A two-hour service is about 120 000 characters. */
@@ -198,15 +200,12 @@ export function cleanSummaryReply(raw: string): string {
 }
 
 /** What to tell the operator about a failed call; provider details stay in the server log. */
-export function summaryErrorMessage(error: unknown): string {
+export function summaryErrorMessage(error: unknown, provider: ProviderName = 'unknown'): string {
   if (error instanceof SummaryError) return error.message;
   if (!(error instanceof Error)) return 'The summary failed';
   if (error.name === 'AbortError' || error.name === 'TimeoutError') return 'The summary took too long';
-  const msg = error.message.toLowerCase();
-  const status = (error as { status?: number }).status;
-  if (status === 401 || msg.includes('api key')) return 'API key invalid or missing';
-  if (status === 429 || msg.includes('rate limit')) return 'Rate limit exceeded — try again shortly';
-  return 'The summary failed. See the server log.';
+  const described = describeProviderError(error, provider);
+  return described.kind === 'other' ? 'The summary failed. See the server log.' : described.message;
 }
 
 export async function summariseSermon(parts: TranscriptPart[], opts: SummaryModelOptions, signal?: AbortSignal): Promise<string> {

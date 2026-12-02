@@ -1,21 +1,22 @@
 import { useMemo } from 'react';
-import { ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { isEmptyServiceContext, parsePassages, serviceContextOverflow, SERVICE_CONTEXT_PROMPT_CHARS, type ServiceContext } from '@/lib/sermon/service-context';
+import { EMPTY_SERVICE_CONTEXT, isEmptyServiceContext, parsePassages, serviceContextOverflow, SERVICE_CONTEXT_PROMPT_CHARS, type ServiceContext } from '@/lib/sermon/service-context';
 
-interface ServiceContextPopoverProps {
+interface ServiceContextDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   value: ServiceContext;
   onChange: (next: ServiceContext) => void;
 }
 
-// "Today's service": what the operator knows before the preacher starts. Names and terms sharpen the
+// "Today's service" (Actions → Service): what the operator knows before the preacher starts. Names and terms sharpen the
 // speech recognition (they join Whisper's vocabulary from the next chunk on); all of it goes to the
 // translator; the passages let a verbatim Bible reading be caught even when the preacher never announces it.
-export default function ServiceContextPopover({ value, onChange }: ServiceContextPopoverProps) {
+export default function ServiceContextDialog({ open, onOpenChange, value, onChange }: ServiceContextDialogProps) {
   const empty = isEmptyServiceContext(value);
   const passages = useMemo(() => parsePassages(value.passages), [value.passages]);
   const unreadable = passages.filter(p => !p.ref);
@@ -24,18 +25,20 @@ export default function ServiceContextPopover({ value, onChange }: ServiceContex
   const set = (patch: Partial<ServiceContext>) => onChange({ ...value, ...patch });
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" data-testid="button-service-context" title="Title, Bible passages and names for today's service">
-          <ClipboardList className="w-3.5 h-3.5" />
-          Service
-          {!empty && <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-label="Service details filled in" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 space-y-3 max-h-[80vh] overflow-y-auto" data-testid="service-context-panel">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-full max-w-[calc(100vw-2rem)] sm:max-w-md space-y-1 max-h-[85vh] overflow-y-auto" data-testid="service-context-panel">
+        <DialogHeader>
+          <DialogTitle>Today's service</DialogTitle>
+          <DialogDescription>Helps the speech recognition and the translator for this service.</DialogDescription>
+        </DialogHeader>
         <div className="space-y-1">
           <Label htmlFor="service-title" className="text-xs">Title</Label>
           <Input id="service-title" value={value.title} onChange={e => set({ title: e.target.value })} placeholder="Sermon title" maxLength={200} />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="service-preacher" className="text-xs">Preacher</Label>
+          <Input id="service-preacher" value={value.preacher} onChange={e => set({ preacher: e.target.value })} placeholder="Name, for the statistics" maxLength={120} />
         </div>
 
         <div className="space-y-1">
@@ -72,11 +75,11 @@ export default function ServiceContextPopover({ value, onChange }: ServiceContex
 
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] text-muted-foreground">Kept for this browser tab only.</p>
-          <Button variant="outline" size="sm" disabled={empty} onClick={() => onChange({ title: '', passages: '', terms: '', notes: '' })} data-testid="button-service-clear">
+          <Button variant="outline" size="sm" disabled={empty} onClick={() => onChange({ ...EMPTY_SERVICE_CONTEXT })} data-testid="button-service-clear">
             Clear
           </Button>
         </div>
-      </PopoverContent>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -24,6 +24,7 @@
 import { createHash } from 'crypto';
 import { Semaphore } from './semaphore';
 import { languageName } from './llm/languages';
+import { describeProviderError, type ProviderName } from './llm/provider-error';
 import { snapshot, type HubState, type ListenerLine } from './listener-lines';
 import type { GlossaryTerm } from './listener-glossary';
 import {
@@ -198,14 +199,10 @@ interface Shown {
   fallback: boolean;
 }
 
-function describeError(err: unknown): string {
+function describeError(err: unknown, provider: ProviderName = 'unknown'): string {
   if (!(err instanceof Error)) return 'Translation failed';
-  if (err.name === 'AbortError' || err.name === 'TimeoutError') return 'Translation timed out';
-  const msg = err.message.toLowerCase();
-  const status = (err as { status?: number }).status;
-  if (status === 401 || msg.indexOf('api key') >= 0 || msg.indexOf('credentials') >= 0) return 'API key missing or invalid';
-  if (status === 429 || msg.indexOf('rate limit') >= 0) return 'Rate limit exceeded';
-  return 'Translation failed';
+  const described = describeProviderError(err, provider);
+  return described.kind === 'other' ? 'Translation failed' : described.message;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -588,7 +585,7 @@ export class ListenerTranslator {
     } finally {
       this.semaphore.release();
     }
-    const error = describeError(lastError);
+    const error = describeError(lastError, model.provider === 'claude' ? 'claude' : model.provider === 'ollama' ? 'ollama' : 'openai');
     this.setStatus(lang, false, error);
     this.log(lang, lines, before, model, startedAt, 2, terms, undefined, error);
     return null;

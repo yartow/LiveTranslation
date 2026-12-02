@@ -6,6 +6,7 @@ import { homophoneExamples, NO_ANNOTATIONS_RULE, guardCorrection } from './corre
 import { languageName } from './llm/languages';
 import { parseJsonResponse } from './llm/json';
 import { timeoutSignal } from './llm/timeout';
+import { meteredFetch } from './usage-meter';
 
 /** Where the app expects a local Ollama and which model it uses when the client sends none. */
 export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
@@ -43,6 +44,7 @@ export function makeClient(baseUrl: string): OpenAI {
   return new OpenAI({
     apiKey: 'ollama',
     baseURL: `${base}/v1`,
+    fetch: meteredFetch('ollama'),
   });
 }
 
