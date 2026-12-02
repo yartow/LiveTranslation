@@ -214,7 +214,7 @@ describe('processChunk: chunks that produce no text', () => {
     await processChunk(session, WAV, 3, true);
     err.mockRestore();
     // chunk 3 is not next in line (0 is), so only the error is visible yet…
-    expect(sent).toEqual([{ type: 'chunk_error', message: 'API key invalid or missing', chunkIndex: 3 }]);
+    expect(sent).toEqual([{ type: 'chunk_error', message: 'The model provider: API key missing or invalid', chunkIndex: 3 }]);
     expect(session.pendingResults.has(3)).toBe(true);
   });
 });

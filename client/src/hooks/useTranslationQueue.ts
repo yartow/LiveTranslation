@@ -82,7 +82,7 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
     for (const id of ids) flushersRef.current.get(id)?.();
     const snapshot = stateRef.current;
     // The operator's latest hand corrections travel with every batch, so the translator picks up their style as the sermon goes on.
-    const cfg = { ...configRef.current, signal, examples: selectCorrectionExamples(snapshot) };
+    const cfg = { ...configRef.current, signal, examples: selectCorrectionExamples(snapshot), serviceId: snapshot.sessionId };
     const plannedSig = JSON.stringify(cfg.plannedPassages ?? []);
     if (plannedSig !== plannedSigRef.current) { plannedSigRef.current = plannedSig; plannedUsedRef.current.clear(); }
 

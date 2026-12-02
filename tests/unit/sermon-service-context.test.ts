@@ -10,7 +10,8 @@ const ctx = (patch: Partial<ServiceContext> = {}): ServiceContext => ({ ...EMPTY
 
 describe('normalizeServiceContext', () => {
   it('keeps strings, drops everything else and caps the lengths', () => {
-    expect(normalizeServiceContext({ title: 'T', passages: 'P', terms: 'X', notes: 'N' })).toEqual({ title: 'T', passages: 'P', terms: 'X', notes: 'N' });
+    expect(normalizeServiceContext({ title: 'T', preacher: 'R', passages: 'P', terms: 'X', notes: 'N' })).toEqual({ title: 'T', preacher: 'R', passages: 'P', terms: 'X', notes: 'N' });
+    expect(normalizeServiceContext({ title: 'T' }).preacher).toBe(''); // a context saved before the field existed
     expect(normalizeServiceContext({ title: 5, passages: null, terms: {}, notes: [] })).toEqual(EMPTY_SERVICE_CONTEXT);
     expect(normalizeServiceContext('nonsense')).toEqual(EMPTY_SERVICE_CONTEXT);
     expect(normalizeServiceContext(undefined)).toEqual(EMPTY_SERVICE_CONTEXT);

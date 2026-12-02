@@ -284,7 +284,7 @@ describe('ListenerRoom — translating for the phones that read a language', () 
     expect(calls).toHaveLength(2); // original + one retry
     expect(updates(hi, 'hi')).toEqual([line('a', 0, 'Hello')]); // English fallback, not silence
     expect(operatorMsgs.filter(m => m.type === 'translationStatus')).toEqual([
-      { type: 'translationStatus', lang: 'hi', ok: false, error: 'API key missing or invalid' },
+      { type: 'translationStatus', lang: 'hi', ok: false, error: 'OpenAI: API key missing or invalid' },
     ]);
 
     state.impl = async (req) => req.texts.map(t => `[hi] ${t}`);

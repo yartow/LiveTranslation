@@ -10,6 +10,10 @@ import AddToGlossaryDialog, { type GlossarySaved } from '@/components/sermon/Add
 import SegmentGrid from '@/components/sermon/SegmentGrid';
 import SettingsDialog from '@/components/settings/SettingsDialog';
 import SummaryDialog from '@/components/sermon/SummaryDialog';
+import ServiceContextDialog from '@/components/sermon/ServiceContextDialog';
+import ShortcutsDialog from '@/components/sermon/ShortcutsDialog';
+import StatsDialog from '@/components/sermon/StatsDialog';
+import { buildAnalysisRows } from '@/lib/sermon/stats-client';
 import { useToast } from '@/hooks/use-toast';
 import { useSettings } from '@/hooks/useSettings';
 import { useDevKeyAutofill } from '@/hooks/useDevKeyAutofill';
@@ -31,6 +35,7 @@ import { useMicFailover, type IngestControls } from '@/hooks/useMicFailover';
 import { useAutosaveRestore } from '@/hooks/useAutosaveRestore';
 import { useRefreshHotkeys } from '@/hooks/useRefreshHotkeys';
 import { useLayoutHotkeys } from '@/hooks/useLayoutHotkeys';
+import { useActionHotkeys } from '@/hooks/useActionHotkeys';
 import { useLatest } from '@/hooks/useLatest';
 import { stepTextSize, toggleColumn } from '@/lib/sermon/layout';
 import { useEditSuggestions } from '@/hooks/useEditSuggestions';
@@ -92,12 +97,16 @@ export default function SermonMode() {
   // Which extra languages phones may pick (Settings › Listeners) and how each is translated; the hub does the
   // translating, from the English published above.
   const listenerConfig = useMemo(
-    () => buildListenerConfig(
-      settings.listenerLanguages,
-      { baseUrl: settings.ollamaBaseUrl, model: settings.ollamaModel },
-      settings.sermonGlossaryEnabled ? settings.sermonGlossaryCsv : '',
-    ),
-    [settings.listenerLanguages, settings.ollamaBaseUrl, settings.ollamaModel, settings.sermonGlossaryEnabled, settings.sermonGlossaryCsv],
+    () => ({
+      ...buildListenerConfig(
+        settings.listenerLanguages,
+        { baseUrl: settings.ollamaBaseUrl, model: settings.ollamaModel },
+        settings.sermonGlossaryEnabled ? settings.sermonGlossaryCsv : '',
+      ),
+      // Which service the phones' translations are booked on (the hub only reads it; see usage-meter.ts).
+      serviceId: state.sessionId,
+    }),
+    [state.sessionId, settings.listenerLanguages, settings.ollamaBaseUrl, settings.ollamaModel, settings.sermonGlossaryEnabled, settings.sermonGlossaryCsv],
   );
   const { listenerCount, listenersByLang, translationErrors, serverReachable } = useListenerBroadcast(stateRef, state, listenersEnabled, listenerConfig);
   // Say so when a listener language stops translating (bad key, rate limit) — the phones fall back to English.
@@ -136,7 +145,7 @@ export default function SermonMode() {
     () => glossaryWithServiceParts(settings.theologicalGlossary, settings.sermonServiceContext),
     [settings.theologicalGlossary, settings.sermonServiceContext],
   );
-  const { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive } = useSermonIngest({
+  const { isRecording, isProcessing, isPaused, start, stop, pause, resume, switchMic, setArchive, getActivity } = useSermonIngest({
     dispatch: applyAction,
     stateRef,
     ingestConfigRef,
@@ -283,6 +292,45 @@ export default function SermonMode() {
     onToggleHeader: useCallback(() => setHeaderCollapsed(c => !c), []),
   });
 
+  // Ctrl+Alt+N/L/T/B/S/P and "?" (hotkeys.ts, shortcuts.ts). Each switch says its new state in a toast, because
+  // a shortcut gives no other feedback when the toolbar is collapsed.
+  const [serviceOpen, setServiceOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Actions → Stats / Analyse service (StatsDialog.tsx).
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [analyseOnOpen, setAnalyseOnOpen] = useState(false);
+  const getAnalysisRows = useCallback(() => buildAnalysisRows(stateRef.current), [stateRef]);
+  const listenersEnabledRef = useLatest(listenersEnabled);
+  const isRecordingRef = useLatest(isRecording);
+  const isPausedRef = useLatest(isPaused);
+  const archiveForcedRef = useLatest(archive.forced);
+  const actionHandlers = useMemo(() => ({
+    addRow: () => handleAddRow('target'),
+    addLyrics: addLyricsRow,
+    toggleAutoTranslate: () => {
+      const next = !settingsRef.current.sermonAutoTranslate;
+      updateSettings({ sermonAutoTranslate: next });
+      toast({ title: next ? 'Auto-translate on' : 'Auto-translate off' });
+    },
+    toggleListeners: () => {
+      const next = !listenersEnabledRef.current;
+      setListenersEnabled(next);
+      toast({ title: next ? 'Sending to listeners' : 'Listeners paused' });
+    },
+    toggleSaveRecording: () => {
+      if (archiveForcedRef.current) { toast({ title: 'Saving is always on', description: 'The server was started with dev:record.' }); return; }
+      const next = !settingsRef.current.sermonSaveRecording;
+      updateSettings({ sermonSaveRecording: next });
+      toast({ title: next ? 'Saving the recording' : 'Not saving the recording' });
+    },
+    togglePause: () => {
+      if (!isRecordingRef.current) { toast({ title: 'Not recording', description: 'Pause works while a recording is running.' }); return; }
+      if (isPausedRef.current) { resume(); toast({ title: 'Recording resumed' }); } else { pause(); toast({ title: 'Recording paused' }); }
+    },
+  }), [handleAddRow, addLyricsRow, settingsRef, updateSettings, toast, listenersEnabledRef, isRecordingRef, isPausedRef, archiveForcedRef, pause, resume]);
+  const showShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  useActionHotkeys({ actions: actionHandlers, onShowShortcuts: showShortcuts });
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
@@ -335,7 +383,10 @@ export default function SermonMode() {
             listenersEnabled={listenersEnabled}
             onToggleListeners={() => setListenersEnabled(v => !v)}
             serviceContext={settings.sermonServiceContext}
-            onChangeServiceContext={(next) => updateSettings({ sermonServiceContext: next })}
+            onOpenService={() => setServiceOpen(true)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
+            onOpenStats={() => { setAnalyseOnOpen(false); setStatsOpen(true); }}
+            onAnalyseService={() => { setAnalyseOnOpen(true); setStatsOpen(true); }}
             suggestions={suggestions}
             onAddSuggestion={setSuggestionBeingAdded}
             onDismissSuggestion={(s) => dismissSuggestion(s.key)}
@@ -416,11 +467,37 @@ export default function SermonMode() {
           onDismiss={dismissBubble}
         />
       )}
+      <ServiceContextDialog
+        open={serviceOpen}
+        onOpenChange={setServiceOpen}
+        value={settings.sermonServiceContext}
+        onChange={(next) => updateSettings({ sermonServiceContext: next })}
+      />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <StatsDialog
+        open={statsOpen}
+        onOpenChange={setStatsOpen}
+        sessionId={state.sessionId}
+        getActivity={getActivity}
+        getRows={getAnalysisRows}
+        serviceContext={settings.sermonServiceContext}
+        analyseOnOpen={analyseOnOpen}
+        onAnalyseStarted={() => setAnalyseOnOpen(false)}
+        modelSettings={{
+          translationProvider: settings.sermonTranslationProvider,
+          model: settings.sermonModel,
+          openaiApiKey: settings.openaiApiKey,
+          anthropicApiKey: settings.anthropicApiKey,
+          ollamaBaseUrl: settings.ollamaBaseUrl,
+          ollamaModel: settings.ollamaModel,
+        }}
+      />
       <SummaryDialog
         open={summaryOpen}
         onOpenChange={setSummaryOpen}
         saveCurrent={saveForSummary}
         modelSettings={{
+          serviceId: state.sessionId,
           translationProvider: settings.sermonTranslationProvider,
           model: settings.sermonModel,
           openaiApiKey: settings.openaiApiKey,

@@ -493,6 +493,8 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   private anthropicApiKey: string;
   private glossary: string;
   private glossaryPriority = 0;
+  /** The sermon page's session id: the server books this recording's model calls on it (usage-meter.ts). */
+  private serviceId = '';
   private sermonContext: string;
   private debugMode: boolean;
   private previousTranscript: string = '';
@@ -687,6 +689,7 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
     this.sentArchive = this.wantArchive;
     return {
       type: 'start',
+      serviceId: this.serviceId || undefined,
       archive: this.wantArchive,
       sourceLanguage: this.sourceLanguage,
       targetLanguage: this.targetLanguage,
@@ -1160,6 +1163,10 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
   // Set BEFORE start() to take effect on the initial 'start' handshake
   // (that's how sermon mode uses it); also sendable mid-session for symmetry
   // with the other runtime setters, though no caller currently needs that.
+  setServiceId(id: string): void {
+    this.serviceId = id;
+  }
+
   setOutputMode(mode: OutputMode): void {
     this.outputMode = mode;
     if (this.ws?.readyState === WebSocket.OPEN) {

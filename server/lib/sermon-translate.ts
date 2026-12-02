@@ -13,6 +13,7 @@ import { getGlossaryBundle } from './glossary-store';
 import { checkGlossaryAdherence, type GlossaryWarning } from './glossary-check';
 import { adjudicateScripture, type ReadingCandidate } from './scripture';
 import { Semaphore } from './semaphore';
+import { describeProviderError, type ProviderName } from './llm/provider-error';
 
 export type SermonTranslationProvider = 'openai' | 'claude' | 'ollama';
 
@@ -330,7 +331,7 @@ export async function translateSegments(
       outcome = await translateOne(item, meta);
     } catch (err) {
       console.error(`Sermon translate item ${item.id} failed:`, err);
-      outcome = { id: item.id, status: 'error', error: classifyError(err) };
+      outcome = { id: item.id, status: 'error', error: classifyError(err, opts.translationProvider === 'claude' ? 'claude' : opts.translationProvider === 'ollama' ? 'ollama' : 'openai') };
     } finally {
       semaphore.release();
     }
@@ -362,17 +363,9 @@ export async function translateSegments(
   }));
 }
 
-function classifyError(error: unknown): string {
-  if (!(error instanceof Error)) return 'Unknown error';
-  if (error.name === 'AbortError' || error.name === 'TimeoutError') return 'Translation timed out';
-  const msg = error.message;
-  const anyErr = error as { status?: number };
-  if (anyErr.status === 401 || msg.toLowerCase().includes('api key')) return 'API key invalid or missing';
-  if (anyErr.status === 429 || msg.toLowerCase().includes('rate limit')) return 'Rate limit exceeded — try again shortly';
-  // Anything else (network errors, provider-side 5xxs, etc.) is logged with
-  // full detail by the caller above — the client only gets a generic
-  // message so internal details (hostnames, stack fragments) never leak.
-  return 'Translation failed';
+function classifyError(error: unknown, provider: ProviderName = 'unknown'): string {
+  // Who refused and why (key / credit / rate limit) — provider details beyond that stay in the server log.
+  return describeProviderError(error, provider).message;
 }
 
 /** One model call through the provider chosen in `opts`; resolves the `translation` string of the model's JSON reply ('' when unusable). Also used by listener-translate-provider.ts. */

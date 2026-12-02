@@ -17,6 +17,8 @@ import { Semaphore } from './semaphore';
 import { machineMonitor, type ChunkBacklog } from './machine-monitor';
 import { DATA_DIR } from './app-root';
 import { isOperatorRequest } from './loopback';
+import { describeProviderError } from './llm/provider-error';
+import { withUsage, cleanServiceId } from './usage-meter';
 import type { IncomingMessage } from 'http';
 
 type TranslationProvider = 'openai' | 'claude' | 'ollama' | 'none';
@@ -29,6 +31,8 @@ type OutputMode = 'translate' | 'correct-only';
 
 interface ChunkSession {
   clientWs: WsWebSocket;
+  /** The page's session id the model calls of this recording are booked on (usage-meter.ts). */
+  serviceId?: string;
   targetLanguage: string;
   sourceLanguage: string;
   detectSpeakers: boolean;
@@ -374,12 +378,8 @@ function classifyError(error: unknown): string {
   if (!(error instanceof Error)) return 'Unknown error';
   const msg = error.message;
   const anyErr = error as any;
-  if (anyErr.status === 401 || msg.toLowerCase().includes('api key') || msg.toLowerCase().includes('authentication')) {
-    return 'API key invalid or missing';
-  }
-  if (anyErr.status === 429 || msg.toLowerCase().includes('rate limit')) {
-    return 'Rate limit exceeded — try again shortly';
-  }
+  const described = describeProviderError(error, 'unknown');
+  if (described.kind === 'auth' || described.kind === 'quota' || described.kind === 'rate') return described.message;
   if (msg.toLowerCase().includes('audio conversion failed')) {
     return `Audio conversion failed (ffmpeg error)`;
   }
@@ -599,7 +599,17 @@ async function translateChunk(
 // Pipeline per chunk: convert audio → Whisper → filter → correct (+ translate).
 // Chunks are processed concurrently; results are buffered and delivered in order.
 // Exported for unit testing (tests/unit/chunk-pipeline.test.ts); not part of the public API.
-export async function processChunk(
+export function processChunk(
+  session: ChunkSession,
+  audioBuffer: Buffer,
+  chunkIndex: number,
+  isWav = false,
+): Promise<void> {
+  // The recording's calls (Whisper, correction) are booked on the page's service — see usage-meter.ts.
+  return withUsage({ serviceId: cleanServiceId(session.serviceId), feature: 'asr' }, () => processChunkInner(session, audioBuffer, chunkIndex, isWav));
+}
+
+async function processChunkInner(
   session: ChunkSession,
   audioBuffer: Buffer,
   chunkIndex: number,
@@ -726,6 +736,7 @@ export function setupChunkTranscriptionWebSocket(wss: WebSocketServer): void {
             if (session) machineMonitor.unregister(session);
             session = {
               clientWs,
+              serviceId: typeof message.serviceId === 'string' ? message.serviceId : undefined,
               targetLanguage: message.targetLanguage || 'nl',
               sourceLanguage: message.sourceLanguage || 'en',
               detectSpeakers: message.detectSpeakers ?? false,

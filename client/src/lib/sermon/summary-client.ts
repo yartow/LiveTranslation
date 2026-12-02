@@ -15,6 +15,8 @@ export interface SavedSummary {
 }
 
 export interface SummaryModelSettings {
+  /** The page's session id, so the server can book the call on this service. */
+  serviceId?: string;
   translationProvider: 'openai' | 'claude' | 'ollama';
   model?: string;
   openaiApiKey?: string;

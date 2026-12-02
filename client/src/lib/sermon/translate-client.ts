@@ -83,6 +83,8 @@ export interface TranslateRequestOptions {
   scriptureEnabled?: boolean;
   esvApiKey?: string;
   scriptureFallback?: 'kjv' | 'none';
+  /** The page's session id, so the server can book the call on this service (usage-meter.ts). */
+  serviceId?: string;
   signal?: AbortSignal;
 }
 
@@ -107,6 +109,7 @@ export async function translateItems(items: TranslateItem[], opts: TranslateRequ
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      serviceId: opts.serviceId,
       sourceLanguage: opts.sourceLanguage,
       targetLanguage: opts.targetLanguage,
       translationProvider: opts.translationProvider,

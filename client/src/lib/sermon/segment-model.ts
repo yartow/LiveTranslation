@@ -59,6 +59,9 @@ export interface Segment {
   translatedHash: string | null;
   /** True once the human has hand-edited translatedText. Such rows are skipped by all auto/refresh paths. */
   manualOverride: boolean;
+  /** Wall clock (ms) when the row was created, and when the recognizer last wrote into it. They place the row in time for the service statistics (Actions → Analyse service); older saved rows have neither. */
+  createdAt?: number;
+  asrAt?: number;
   /** Timestamp of the most recent sourceText change; drives the stability debounce. */
   lastSourceChangeAt: number;
   /** Bumped only by non-user writes (provisional updates, completions) — see segment-store.ts. */
@@ -144,6 +147,8 @@ export function createSegment(input: CreateSegmentInput): Segment {
     status: input.status ?? 'PENDING',
     translatedHash: null,
     manualOverride: false,
+    createdAt: input.now,
+    asrAt: input.now,
     lastSourceChangeAt: input.now,
     sourceRevision: 0,
   };

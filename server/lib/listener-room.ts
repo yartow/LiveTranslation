@@ -26,6 +26,7 @@ import {
   type ExtraListenerLang, type ListenerLang, type ListenerTranslationConfig,
 } from './listener-lang';
 import { ListenerTranslator, type EngineDeps } from './listener-translate';
+import { setListenerServiceId } from './usage-meter';
 
 export type Send = (message: unknown) => void;
 
@@ -71,6 +72,7 @@ export class ListenerRoom {
 
     if (msg.type === 'config') {
       if (!ctx.operator) { console.warn('[listener-room] Ignoring config from a non-operator connection'); return; }
+      setListenerServiceId((message as { serviceId?: unknown }).serviceId);
       this.applyConfig(normalizeConfig(message));
     } else if (msg.type === 'sync' && Array.isArray(msg.lines)) {
       // applySync wipes the references, so remember them: a line whose reference is gone or different after

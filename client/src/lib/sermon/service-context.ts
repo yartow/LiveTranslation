@@ -11,6 +11,8 @@ import type { ReadingCandidate } from './translate-client';
 
 export interface ServiceContext {
   title: string;
+  /** Who preaches. Not sent to the translator; kept in the service's statistics record (Actions → Analyse service). */
+  preacher: string;
   /** One Bible passage per line, in Dutch as spoken: "Hebreeën 12:1-3". */
   passages: string;
   /** One name/term per line: `Term`, or `heard = Correct` when Whisper keeps mishearing it. */
@@ -18,9 +20,10 @@ export interface ServiceContext {
   notes: string;
 }
 
-export const EMPTY_SERVICE_CONTEXT: ServiceContext = { title: '', passages: '', terms: '', notes: '' };
+export const EMPTY_SERVICE_CONTEXT: ServiceContext = { title: '', preacher: '', passages: '', terms: '', notes: '' };
 
 const MAX_TITLE = 200;
+const MAX_PREACHER = 120;
 const MAX_PASSAGES = 600;
 const MAX_TERMS = 4000;
 const MAX_NOTES = 2000;
@@ -32,11 +35,11 @@ const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slic
 /** Whatever was stored (or typed) -> a well-formed context: strings only, length-capped. */
 export function normalizeServiceContext(raw: unknown): ServiceContext {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  return { title: str(o.title, MAX_TITLE), passages: str(o.passages, MAX_PASSAGES), terms: str(o.terms, MAX_TERMS), notes: str(o.notes, MAX_NOTES) };
+  return { title: str(o.title, MAX_TITLE), preacher: str(o.preacher, MAX_PREACHER), passages: str(o.passages, MAX_PASSAGES), terms: str(o.terms, MAX_TERMS), notes: str(o.notes, MAX_NOTES) };
 }
 
 export function isEmptyServiceContext(c: ServiceContext): boolean {
-  return !c.title.trim() && !c.passages.trim() && !c.terms.trim() && !c.notes.trim();
+  return !c.title.trim() && !c.preacher.trim() && !c.passages.trim() && !c.terms.trim() && !c.notes.trim();
 }
 
 export interface ServiceTerm {

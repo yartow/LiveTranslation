@@ -64,3 +64,41 @@ export function isTextBiggerChord(chord: KeyChord): boolean {
 export function isTextSmallerChord(chord: KeyChord): boolean {
   return isTextSizeChord(chord, ['Minus', 'NumpadSubtract'], ['-', '_']);
 }
+
+// ── Action chords (add row, lyrics, the four switches) and the shortcut list ────────────────────
+// Ctrl+Alt+<letter>, matched on `code` (Alt changes `key` on macOS: Alt+N types "˜"). Ctrl+Alt rather than Cmd
+// because Chrome owns most Cmd+letter chords, and rather than plain Ctrl because Ctrl+A/E/K/N/P are text-editing
+// keys inside a macOS text field. Matched while a cell has focus, like the layout chords.
+
+export type ActionChordId = 'addRow' | 'addLyrics' | 'toggleAutoTranslate' | 'toggleListeners' | 'toggleSaveRecording' | 'togglePause';
+
+/** The letter key (KeyboardEvent.code) of each Ctrl+Alt action chord. */
+export const ACTION_CHORD_CODES: Record<ActionChordId, string> = {
+  addRow: 'KeyN',
+  addLyrics: 'KeyL',
+  toggleAutoTranslate: 'KeyT',
+  toggleListeners: 'KeyB',
+  toggleSaveRecording: 'KeyS',
+  togglePause: 'KeyP',
+};
+
+/** Which action a Ctrl+Alt+<letter> chord is, or null. Shift/Cmd make it a different chord; IME composition never counts. */
+export function actionChordFor(chord: KeyChord): ActionChordId | null {
+  if (chord.isComposing || !chord.ctrlKey || !chord.altKey || chord.metaKey || chord.shiftKey) return null;
+  for (const [id, code] of Object.entries(ACTION_CHORD_CODES) as [ActionChordId, string][]) {
+    if (chord.code === code) return id;
+  }
+  return null;
+}
+
+/** "?" (Shift+/ on most layouts) with no Ctrl/Cmd/Alt — opens the shortcut list. The caller must also check that no text field has focus. */
+export function isShortcutsChord(chord: KeyChord): boolean {
+  return !chord.isComposing && !chord.ctrlKey && !chord.metaKey && !chord.altKey && chord.key === '?';
+}
+
+/** Whether keyboard focus is somewhere the user types text, where "?" is a character and not a shortcut. */
+export function isTypingTarget(el: { tagName?: string; isContentEditable?: boolean } | null | undefined): boolean {
+  if (!el) return false;
+  const tag = (el.tagName ?? '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true;
+}

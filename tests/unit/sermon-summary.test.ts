@@ -19,7 +19,8 @@ describe('summary replies and errors', () => {
   });
   it('never shows provider details', () => {
     expect(summaryErrorMessage(new Error('Anthropic API error 500: secret host'))).toBe('The summary failed. See the server log.');
-    expect(summaryErrorMessage(Object.assign(new Error('nope'), { status: 401 }))).toBe('API key invalid or missing');
+    expect(summaryErrorMessage(Object.assign(new Error('nope'), { status: 401 }), 'claude')).toBe('Anthropic: API key missing or invalid');
+    expect(summaryErrorMessage(Object.assign(new Error('429'), { status: 429, code: 'insufficient_quota' }), 'openai')).toContain('out of credit');
     expect(summaryErrorMessage(new SummaryError('Read only part'))).toBe('Read only part');
   });
 });

@@ -261,6 +261,7 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
         asrText: action.sourceText,
         endTime: action.endTime,
         status: 'PROVISIONAL',
+        asrAt: action.now,
         lastSourceChangeAt: action.now,
         sourceRevision: seg.sourceRevision + 1,
       });
@@ -276,6 +277,7 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
         endTime: action.endTime,
         status: 'PENDING',
         approximateTiming: seg.approximateTiming,
+        asrAt: action.now,
         lastSourceChangeAt: action.now,
         sourceRevision: seg.sourceRevision + 1,
       });

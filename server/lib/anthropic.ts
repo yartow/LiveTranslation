@@ -5,6 +5,7 @@ import { parseJsonResponse } from './llm/json';
 import { buildContextSection } from './llm/context';
 import { timeoutSignal } from './llm/timeout';
 
+import { recordAnthropicUsage } from './usage-meter';
 export const ANTHROPIC_MODEL = 'claude-haiku-4-5-20251001';
 
 /**
@@ -36,10 +37,11 @@ export async function postAnthropicMessage(
 
   if (!response.ok) {
     const text = await response.text().catch(() => response.statusText);
-    throw new Error(`Anthropic API error ${response.status}: ${text}`);
+    throw Object.assign(new Error(`Anthropic API error ${response.status}: ${text}`), { status: response.status });
   }
 
-  const data = await response.json() as { content?: Array<{ text?: string }> };
+  const data = await response.json() as { content?: Array<{ text?: string }>; model?: string; usage?: unknown };
+  recordAnthropicUsage(data.model || ANTHROPIC_MODEL, data.usage);
   return data.content?.[0]?.text ?? '';
 }
 

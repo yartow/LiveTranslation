@@ -1,0 +1,278 @@
+// The raw per-service record kept for analysis later: who preached, how long, how many words, what it cost, and
+// the themes / topics / motifs the model found. One SQLite file on this machine (STATS_DB, default
+// <DATA_DIR>/stats/services.sqlite), opened with Node's built-in `node:sqlite` — no native package to build.
+// Query it with any SQLite tool, e.g.
+//   sqlite3 data/stats/services.sqlite "select kind, value, count(*) from service_tags group by 1,2 order by 3 desc"
+//
+// Rules: opening or writing never throws into a request (a missing/old `node:sqlite` or a read-only disk makes
+// `getStatsDb()` return null and the caller carries on without statistics); schema changes go through
+// `user_version` migrations; every write is an upsert, so repeating one (a re-run analysis, a repeated usage
+// flush) replaces instead of duplicating.
+
+import { createRequire } from 'module';
+import { mkdirSync } from 'fs';
+import { dirname, join } from 'path';
+import { DATA_DIR } from './app-root';
+import type { UsageRow } from './usage-meter';
+
+// The few parts of node:sqlite's DatabaseSync this file uses (the installed @types/node predates the module).
+interface Statement { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[] }
+interface Database { exec(sql: string): void; prepare(sql: string): Statement; close(): void }
+interface SqliteModule { DatabaseSync: new (file: string) => Database }
+
+const require = createRequire(import.meta.url);
+
+export interface ServiceRecord {
+  id: string;
+  /** ISO time the page's service was first recorded here. */
+  createdAt: string;
+  updatedAt: string;
+  /** Local date of the service, YYYY-MM-DD. */
+  serviceDate: string | null;
+  title: string;
+  preacher: string;
+  /** 'typed' = the operator filled it in, 'guessed' = the model read it from the transcript, '' = unknown. */
+  preacherSource: 'typed' | 'guessed' | '';
+  passages: string;
+  /** Time the microphone was actually recording (pauses and gaps between recordings left out). */
+  recordingSeconds: number | null;
+  /** Estimated length of the sermon itself, pauses left out. */
+  sermonSeconds: number | null;
+  /** 'measured' = from the recording's active periods; 'estimated' = wall clock only (e.g. after a reload). */
+  sermonTiming: 'measured' | 'estimated' | '';
+  sermonWordsNl: number | null;
+  sermonWordsEn: number | null;
+  sermonRowFirst: number | null;
+  sermonRowLast: number | null;
+  rowCount: number | null;
+  boundaryConfidence: string;
+  mainTheme: string;
+  summaryText: string;
+  analysedAt: string | null;
+  analysisProvider: string;
+  analysisModel: string;
+}
+
+export interface ServiceTag {
+  kind: 'theme' | 'topic' | 'motif' | 'bible_book';
+  value: string;
+  weight: number;
+}
+
+export interface ServiceStats {
+  service: ServiceRecord | null;
+  usage: UsageRow[];
+  tags: ServiceTag[];
+}
+
+const MIGRATIONS: string[] = [
+  `CREATE TABLE services (
+     id TEXT PRIMARY KEY,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     service_date TEXT,
+     title TEXT NOT NULL DEFAULT '',
+     preacher TEXT NOT NULL DEFAULT '',
+     preacher_source TEXT NOT NULL DEFAULT '',
+     passages TEXT NOT NULL DEFAULT '',
+     recording_seconds REAL,
+     sermon_seconds REAL,
+     sermon_timing TEXT NOT NULL DEFAULT '',
+     sermon_words_nl INTEGER,
+     sermon_words_en INTEGER,
+     sermon_row_first INTEGER,
+     sermon_row_last INTEGER,
+     row_count INTEGER,
+     boundary_confidence TEXT NOT NULL DEFAULT '',
+     main_theme TEXT NOT NULL DEFAULT '',
+     summary_text TEXT NOT NULL DEFAULT '',
+     analysed_at TEXT,
+     analysis_provider TEXT NOT NULL DEFAULT '',
+     analysis_model TEXT NOT NULL DEFAULT ''
+   );
+   CREATE TABLE service_usage (
+     service_id TEXT NOT NULL,
+     provider TEXT NOT NULL,
+     model TEXT NOT NULL,
+     feature TEXT NOT NULL,
+     calls INTEGER NOT NULL DEFAULT 0,
+     input_tokens INTEGER NOT NULL DEFAULT 0,
+     output_tokens INTEGER NOT NULL DEFAULT 0,
+     cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+     audio_input_tokens INTEGER NOT NULL DEFAULT 0,
+     audio_seconds REAL NOT NULL DEFAULT 0,
+     cost_usd REAL,
+     updated_at TEXT NOT NULL,
+     PRIMARY KEY (service_id, provider, model, feature)
+   );
+   CREATE TABLE service_tags (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     service_id TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     value TEXT NOT NULL,
+     weight REAL NOT NULL DEFAULT 1
+   );
+   CREATE INDEX service_tags_by_value ON service_tags (kind, value);
+   CREATE INDEX service_tags_by_service ON service_tags (service_id);`,
+];
+
+const nowIso = (): string => new Date().toISOString();
+
+export class StatsDb {
+  constructor(private readonly db: Database) {
+    const current = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    for (let v = current; v < MIGRATIONS.length; v++) {
+      db.exec('BEGIN');
+      try {
+        db.exec(MIGRATIONS[v]);
+        db.exec(`PRAGMA user_version = ${v + 1}`);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  }
+
+  /** Creates the service row when missing (usage can arrive before anything else is known). */
+  ensureService(id: string, serviceDate?: string): void {
+    const now = nowIso();
+    this.db.prepare(
+      `INSERT INTO services (id, created_at, updated_at, service_date) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).run(id, now, now, serviceDate ?? now.slice(0, 10));
+  }
+
+  /** Writes only the fields given; everything else keeps its value. */
+  updateService(id: string, patch: Partial<Omit<ServiceRecord, 'id' | 'createdAt' | 'updatedAt'>>): void {
+    this.ensureService(id);
+    const columns: Record<string, string> = {
+      serviceDate: 'service_date', title: 'title', preacher: 'preacher', preacherSource: 'preacher_source', passages: 'passages',
+      recordingSeconds: 'recording_seconds', sermonSeconds: 'sermon_seconds', sermonTiming: 'sermon_timing',
+      sermonWordsNl: 'sermon_words_nl', sermonWordsEn: 'sermon_words_en', sermonRowFirst: 'sermon_row_first',
+      sermonRowLast: 'sermon_row_last', rowCount: 'row_count', boundaryConfidence: 'boundary_confidence',
+      mainTheme: 'main_theme', summaryText: 'summary_text', analysedAt: 'analysed_at',
+      analysisProvider: 'analysis_provider', analysisModel: 'analysis_model',
+    };
+    const sets: string[] = ['updated_at = ?'];
+    const values: Array<string | number | null> = [nowIso()];
+    for (const [key, column] of Object.entries(columns)) {
+      const value = (patch as Record<string, unknown>)[key];
+      if (value === undefined) continue;
+      sets.push(`${column} = ?`);
+      values.push(value as string | number | null);
+    }
+    this.db.prepare(`UPDATE services SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+  }
+
+  /** Replaces every tag of the service (a re-run analysis must not add to the previous one). */
+  replaceTags(serviceId: string, tags: ServiceTag[]): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM service_tags WHERE service_id = ?').run(serviceId);
+      const insert = this.db.prepare('INSERT INTO service_tags (service_id, kind, value, weight) VALUES (?, ?, ?, ?)');
+      for (const t of tags) insert.run(serviceId, t.kind, t.value, t.weight);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /** Stores absolute usage totals (cumulative since the server started): repeating a flush changes nothing. */
+  saveUsage(serviceId: string, rows: UsageRow[]): void {
+    if (rows.length === 0) return;
+    this.ensureService(serviceId);
+    const now = nowIso();
+    const upsert = this.db.prepare(
+      `INSERT INTO service_usage (service_id, provider, model, feature, calls, input_tokens, output_tokens,
+         cached_input_tokens, cache_write_tokens, audio_input_tokens, audio_seconds, cost_usd, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(service_id, provider, model, feature) DO UPDATE SET
+         calls = MAX(calls, excluded.calls), input_tokens = MAX(input_tokens, excluded.input_tokens),
+         output_tokens = MAX(output_tokens, excluded.output_tokens), cached_input_tokens = MAX(cached_input_tokens, excluded.cached_input_tokens),
+         cache_write_tokens = MAX(cache_write_tokens, excluded.cache_write_tokens), audio_input_tokens = MAX(audio_input_tokens, excluded.audio_input_tokens),
+         audio_seconds = MAX(audio_seconds, excluded.audio_seconds), cost_usd = excluded.cost_usd, updated_at = excluded.updated_at`,
+    );
+    this.db.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        upsert.run(serviceId, r.provider, r.model, r.feature, r.calls, r.inputTokens, r.outputTokens,
+          r.cachedInputTokens, r.cacheWriteTokens, r.audioInputTokens, r.audioSeconds, r.costUsd, now);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  getService(id: string): ServiceRecord | null {
+    const r = this.db.prepare('SELECT * FROM services WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return {
+      id: String(r.id), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+      serviceDate: (r.service_date as string | null) ?? null,
+      title: String(r.title), preacher: String(r.preacher), preacherSource: r.preacher_source as ServiceRecord['preacherSource'],
+      passages: String(r.passages),
+      recordingSeconds: (r.recording_seconds as number | null) ?? null, sermonSeconds: (r.sermon_seconds as number | null) ?? null,
+      sermonTiming: r.sermon_timing as ServiceRecord['sermonTiming'],
+      sermonWordsNl: (r.sermon_words_nl as number | null) ?? null, sermonWordsEn: (r.sermon_words_en as number | null) ?? null,
+      sermonRowFirst: (r.sermon_row_first as number | null) ?? null, sermonRowLast: (r.sermon_row_last as number | null) ?? null,
+      rowCount: (r.row_count as number | null) ?? null,
+      boundaryConfidence: String(r.boundary_confidence), mainTheme: String(r.main_theme), summaryText: String(r.summary_text),
+      analysedAt: (r.analysed_at as string | null) ?? null, analysisProvider: String(r.analysis_provider), analysisModel: String(r.analysis_model),
+    };
+  }
+
+  getUsage(serviceId: string): UsageRow[] {
+    const rows = this.db.prepare('SELECT * FROM service_usage WHERE service_id = ? ORDER BY provider, model, feature').all(serviceId) as Array<Record<string, unknown>>;
+    return rows.map(r => ({
+      serviceId, provider: r.provider as UsageRow['provider'], model: String(r.model), feature: String(r.feature),
+      calls: Number(r.calls), inputTokens: Number(r.input_tokens), outputTokens: Number(r.output_tokens),
+      cachedInputTokens: Number(r.cached_input_tokens), cacheWriteTokens: Number(r.cache_write_tokens),
+      audioInputTokens: Number(r.audio_input_tokens), audioSeconds: Number(r.audio_seconds),
+      costUsd: r.cost_usd === null ? null : Number(r.cost_usd),
+    }));
+  }
+
+  getTags(serviceId: string): ServiceTag[] {
+    return (this.db.prepare('SELECT kind, value, weight FROM service_tags WHERE service_id = ? ORDER BY kind, weight DESC, value').all(serviceId) as Array<Record<string, unknown>>)
+      .map(r => ({ kind: r.kind as ServiceTag['kind'], value: String(r.value), weight: Number(r.weight) }));
+  }
+
+  getStats(serviceId: string): ServiceStats {
+    return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId) };
+  }
+
+  close(): void { this.db.close(); }
+}
+
+/** Opens (and migrates) a stats database at `file`; ':memory:' for tests. Throws when node:sqlite is unavailable. */
+export function openStatsDb(file: string): StatsDb {
+  const { DatabaseSync } = require('node:sqlite') as SqliteModule;
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+  return new StatsDb(new DatabaseSync(file));
+}
+
+export function statsDbPath(): string {
+  return process.env.STATS_DB || join(DATA_DIR, 'stats', 'services.sqlite');
+}
+
+let shared: StatsDb | null | undefined;
+
+/** The app's database, or null (logged once) when it cannot be opened — statistics then simply do not happen. */
+export function getStatsDb(): StatsDb | null {
+  if (shared !== undefined) return shared;
+  try {
+    shared = openStatsDb(statsDbPath());
+  } catch (err) {
+    console.warn('[stats] The statistics database is not available (needs Node 22.13+ with node:sqlite):', err instanceof Error ? err.message : err);
+    shared = null;
+  }
+  return shared;
+}
+
+/** Test hook. */
+export function resetStatsDbForTests(): void { shared?.close(); shared = undefined; }

@@ -20,6 +20,11 @@ import { addToGlossary } from './lib/glossary-add';
 import {
   saveTranscript, isValidSessionId, isTranscriptName, listTranscripts, readTranscript, readSummary, saveSummary, SummaryExistsError,
 } from './lib/transcript-file';
+import { withUsage, cleanServiceId } from './lib/usage-meter';
+import { statsFor, saveAnalysis, startUsageFlush } from './lib/stats-service';
+import { getStatsDb } from './lib/stats-db';
+import { analyseService } from './lib/sermon-analysis';
+import { parseAnalysisRequest } from './lib/analysis-request';
 import { summariseSermon, summaryErrorMessage, MAX_TRANSCRIPT_CHARS } from './lib/sermon-summary';
 import { fetchSongLyrics, AllSongsError } from './lib/allsongs';
 import { applyLearnedCorrections } from './lib/asr-corrections';
@@ -50,6 +55,9 @@ const RATE_LIMIT = 60;
 const RATE_WINDOW_MS = 60_000;
 
 function rateLimiter(req: Request, res: Response, next: NextFunction): void {
+  // The operator's own machine is not what this limiter is for (it protects the LAN-reachable endpoints); a Refresh
+  // of many rows plus the summary must never be refused by the app itself.
+  if (isLoopbackAddress(req.socket.remoteAddress)) return next();
   const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim()
     ?? req.socket.remoteAddress
     ?? 'unknown';
@@ -63,7 +71,8 @@ function rateLimiter(req: Request, res: Response, next: NextFunction): void {
 
   bucket.count++;
   if (bucket.count > RATE_LIMIT) {
-    res.status(429).json({ error: 'Rate limit exceeded. Please slow down.' });
+    console.warn(`[rate-limit] CTT.AY's own limiter refused ${req.method} ${req.path} from ${ip} (${bucket.count} requests this minute)`);
+    res.status(429).json({ error: `CTT.AY's own limit: more than ${RATE_LIMIT} requests a minute from this device. Wait a minute.` });
     return;
   }
   next();
@@ -150,6 +159,7 @@ function parseGlossaryName(value: unknown, kind: 'csv' | 'md'): string | null | 
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  startUsageFlush(); // model usage per service -> the stats database, once a minute (usage-meter.ts, stats-service.ts)
 
   // Legacy file-upload transcription endpoint (used by tests / direct API consumers)
   app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
@@ -342,7 +352,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!res.writableEnded) controller.abort();
       });
 
-      const translated = await translateSegments(parsedItems.items, {
+      const translated = await withUsage({ serviceId: cleanServiceId(req.body.serviceId), feature: 'translate' }, () => translateSegments(parsedItems.items, {
         targetLanguage: targetLanguage || 'en',
         translationProvider: translationProvider as SermonTranslationProvider,
         model: model || undefined,
@@ -364,7 +374,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         esvApiKey: esvApiKey || undefined,
         scriptureFallback: scriptureFallback === 'none' ? 'none' : 'kjv',
         signal: controller.signal,
-      }, { log: logTranslation });
+      }, { log: logTranslation }));
+
+      // One line per request, so data/launcher.log answers "how many sentences did it try, and what came back".
+      const failed = translated.filter(r => r.status === 'error');
+      console.log(`[sermon/translate] ${translationProvider}${model ? `:${model}` : ''} — ${translated.length} rows, ${translated.length - failed.length} ok, ${failed.length} failed${failed[0] && failed[0].status === 'error' ? ` (${failed[0].error})` : ''}`);
 
       // A blank cell fails alone instead of taking the whole batch down with a 400.
       const blank: TranslateItemResult[] = parsedItems.blankIds.map(id => ({ id, status: 'error', error: 'Nothing to translate — the source text is empty' }));
@@ -477,6 +491,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Operator-only statistics: the numbers of one service (model cost, durations, words, tags) and "Analyse service",
+  // which finds the sermon in the page's rows and stores the raw record in the stats database (stats-db.ts).
+  app.get('/api/sermon/stats', rateLimiter, (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available on the operator\'s machine' });
+    const id = cleanServiceId(req.query.session);
+    if (id === 'unattributed') return res.status(400).json({ error: 'Invalid session id' });
+    try {
+      res.json(statsFor(id));
+    } catch (err) {
+      console.error('[stats] read failed:', err);
+      res.status(500).json({ error: 'Could not read the statistics' });
+    }
+  });
+
+  app.post('/api/sermon/analyse', rateLimiter, async (req, res) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available on the operator\'s machine' });
+    const body = req.body ?? {};
+    const serviceId = cleanServiceId(body.sessionId);
+    if (serviceId === 'unattributed') return res.status(400).json({ error: 'Invalid session id' });
+    const provider = body.translationProvider;
+    if (typeof provider !== 'string' || !VALID_SERMON_TRANSLATION_PROVIDERS.has(provider)) {
+      return res.status(400).json({ error: 'Invalid translationProvider — must be openai, claude, or ollama' });
+    }
+    if (isBadOllamaBaseUrl(body.ollamaBaseUrl)) return res.status(400).json({ error: 'Invalid ollamaBaseUrl' });
+    const input = parseAnalysisRequest(body);
+    if (!input) return res.status(400).json({ error: 'Invalid rows — expected a non-empty array of at most 5000 rows' });
+    const db = getStatsDb();
+    if (!db) return res.status(503).json({ error: 'The statistics database is not available (it needs Node 22.13 or newer).' });
+
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    const modelOptions = {
+      provider: provider as SermonTranslationProvider,
+      model: typeof body.model === 'string' ? body.model || undefined : undefined,
+      openaiApiKey: body.openaiApiKey || undefined,
+      anthropicApiKey: body.anthropicApiKey || undefined,
+      ollamaBaseUrl: body.ollamaBaseUrl || undefined,
+      ollamaModel: body.ollamaModel || undefined,
+    };
+    try {
+      const result = await withUsage({ serviceId, feature: 'analysis' }, () => analyseService(input.analysis, modelOptions, controller.signal));
+      if (controller.signal.aborted) return;
+      res.json(saveAnalysis(serviceId, result, {
+        serviceDate: input.serviceDate, title: input.title, passages: input.passages,
+        recordingSeconds: input.analysis.recordingSeconds, provider, model: modelOptions.model || '',
+      }, db));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      console.error('[analyse] failed:', err);
+      res.status(502).json({ error: summaryErrorMessage(err, provider === 'claude' ? 'claude' : provider === 'ollama' ? 'ollama' : 'openai') });
+    }
+  });
+
   app.get('/api/sermon/summary', rateLimiter, async (req, res) => {
     if (!isOperatorRequest(req.socket.remoteAddress)) {
       return res.status(403).json({ error: 'Only available from the operator machine' });
@@ -516,7 +583,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (overwrite !== true && await readSummary(names[0])) {
         return res.status(409).json({ error: 'A summary already exists' });
       }
-      const parts = [];
+      const parts: Array<{ name: string; text: string }> = [];
       for (const name of names) {
         const text = await readTranscript(name);
         if (text === null) return res.status(404).json({ error: `${name} no longer exists` });
@@ -525,14 +592,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (parts.reduce((n, p) => n + p.text.length, 0) > MAX_TRANSCRIPT_CHARS) {
         return res.status(400).json({ error: 'These transcripts are too long to summarise in one go' });
       }
-      const summary = await summariseSermon(parts, {
+      const summary = await withUsage({ serviceId: cleanServiceId(req.body.serviceId), feature: 'summary' }, () => summariseSermon(parts, {
         provider: translationProvider as SermonTranslationProvider,
         model: typeof model === 'string' ? model || undefined : undefined,
         openaiApiKey: openaiApiKey || undefined,
         anthropicApiKey: anthropicApiKey || undefined,
         ollamaBaseUrl: ollamaBaseUrl || undefined,
         ollamaModel: ollamaModel || undefined,
-      }, controller.signal);
+      }, controller.signal));
       if (controller.signal.aborted) return; // cancelled: write nothing
       const file = await saveSummary(names[0], summary, overwrite === true);
       res.json({ file, summary });
@@ -540,7 +607,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (controller.signal.aborted) return;
       if (err instanceof SummaryExistsError) return res.status(409).json({ error: err.message });
       console.error('[summary] failed:', err);
-      res.status(502).json({ error: summaryErrorMessage(err) });
+      res.status(502).json({ error: summaryErrorMessage(err, translationProvider === 'claude' ? 'claude' : translationProvider === 'ollama' ? 'ollama' : 'openai') });
     }
   });
 

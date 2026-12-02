@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Circle, Download, FileText, Languages, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Square, Users } from 'lucide-react';
+import { BarChart3, Circle, ClipboardList, Download, FileText, Keyboard, Languages, MoreHorizontal, Loader2, Mic, Music, Pause, Play, Plus, RefreshCw, Send, Square, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import ListenerAddressPanel from './ListenerAddressPanel';
-import ServiceContextPopover from './ServiceContextPopover';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { shortcutHint } from '@/lib/sermon/shortcuts';
+import { isEmptyServiceContext } from '@/lib/sermon/service-context';
 import SuggestionsPopover from './SuggestionsPopover';
 import type { EditSuggestion } from '@/lib/sermon/edit-suggestions';
 import { TEXT_SIZE_MAX, TEXT_SIZE_MIN } from '@/lib/sermon/layout';
@@ -47,9 +49,12 @@ interface SermonToolbarProps {
   /** Rows being translated right now; the Stop button shows while there are any. */
   translatingCount: number;
   onStopTranslating: () => void;
-  /** "Today's service" — see ServiceContextPopover. */
+  /** "Today's service" (Actions → Service, ServiceContextDialog): the toolbar only needs to know whether it is filled in. */
   serviceContext: ServiceContext;
-  onChangeServiceContext: (next: ServiceContext) => void;
+  onOpenService: () => void;
+  onOpenShortcuts: () => void;
+  onOpenStats: () => void;
+  onAnalyseService: () => void;
   /** Corrections the operator keeps making by hand, offered as glossary entries. */
   suggestions: EditSuggestion[];
   onAddSuggestion: (suggestion: EditSuggestion) => void;
@@ -87,7 +92,7 @@ export default function SermonToolbar({
   isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onSummary, onAddLyrics,
   autoTranslate, onToggleAutoTranslate, maxLatencySecs, onChangeMaxLatencySecs,
   saveRecording, saveRecordingForced, onToggleSaveRecording, saveRecordingProblem,
-  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, translatingCount, onStopTranslating, serviceContext, onChangeServiceContext, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
+  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, translatingCount, onStopTranslating, serviceContext, onOpenService, onOpenShortcuts, onOpenStats, onAnalyseService, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
 }: SermonToolbarProps) {
   const refreshHint = isMac ? '⌘⇧⏎' : 'Ctrl+Shift+Enter';
   const [isListenerPopoverOpen, setIsListenerPopoverOpen] = useState(false);
@@ -115,7 +120,7 @@ export default function SermonToolbar({
           onClick={onTogglePause}
           data-testid="button-sermon-pause"
           aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
-          title={isPaused ? 'Resume recording' : 'Pause recording'}
+          title={`${isPaused ? 'Resume recording' : 'Pause recording'} (${shortcutHint('togglePause', isMac)})`}
           className={
             'inline-flex items-center justify-center h-9 w-9 rounded-full border transition-colors ' +
             (isPaused ? 'bg-amber-500 border-amber-500 text-white' : 'border-input bg-background text-foreground hover:bg-accent')
@@ -156,7 +161,7 @@ export default function SermonToolbar({
         size="sm"
         onClick={onAddRow}
         data-testid="button-add-row"
-        title="Add an empty row to type into by hand (works without a microphone)"
+        title={`Add an empty row to type into by hand — works without a microphone (${shortcutHint('addRow', isMac)})`}
       >
         <Plus className="w-3.5 h-3.5" />
         Add row
@@ -192,7 +197,7 @@ export default function SermonToolbar({
         size="sm"
         onClick={onAddLyrics}
         data-testid="button-add-lyrics"
-        title="Add a song: paste an AllSongs link into the new row (right = English song, left = Dutch song)"
+        title={`Add a song: paste an AllSongs link into the new row — right = English song, left = Dutch song (${shortcutHint('addLyrics', isMac)})`}
       >
         <Music className="w-3.5 h-3.5" />
         Add lyrics
@@ -206,7 +211,7 @@ export default function SermonToolbar({
         onClick={() => onToggleAutoTranslate(!autoTranslate)}
         icon={<Languages className="w-3.5 h-3.5" />}
         label={autoTranslate ? 'Auto-translate on' : 'Auto-translate off'}
-        title={autoTranslate ? 'Click to stop translating automatically (you can type translations by hand)' : 'Click to resume automatic translation'}
+        title={`${autoTranslate ? 'Click to stop translating automatically (you can type translations by hand)' : 'Click to resume automatic translation'} (${shortcutHint('toggleAutoTranslate', isMac)})`}
         testId="toggle-auto-translate"
       />
 
@@ -215,7 +220,7 @@ export default function SermonToolbar({
         onClick={onToggleListeners}
         icon={<Send className="w-3.5 h-3.5" />}
         label={listenersEnabled ? 'Sending to listeners' : 'Listeners paused'}
-        title={listenersEnabled ? 'Click to stop sending text to the listeners’ phones' : 'Click to resume — everything written meanwhile is sent at once'}
+        title={`${listenersEnabled ? 'Click to stop sending text to the listeners’ phones' : 'Click to resume — everything written meanwhile is sent at once'} (${shortcutHint('toggleListeners', isMac)})`}
         testId="toggle-listeners"
       />
 
@@ -273,29 +278,44 @@ export default function SermonToolbar({
 
       <SuggestionsPopover suggestions={suggestions} onAdd={onAddSuggestion} onDismiss={onDismissSuggestion} />
 
-      <ServiceContextPopover value={serviceContext} onChange={onChangeServiceContext} />
-
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={onSaveMarkdown}
-        data-testid="button-save-markdown"
-        title="Save the English as a markdown file (also saved automatically when you stop recording)"
-      >
-        <Download className="w-3.5 h-3.5" />
-        Save .md
-      </Button>
-
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={onSummary}
-        data-testid="open-summary"
-        title="Summarise the sermon from a saved transcript"
-      >
-        <FileText className="w-3.5 h-3.5" />
-        Summary
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" data-testid="button-actions" title="Service details, save the transcript, summary, keyboard shortcuts">
+            <MoreHorizontal className="w-3.5 h-3.5" />
+            Actions
+            {!isEmptyServiceContext(serviceContext) && <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-label="Service details filled in" />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" data-testid="actions-menu">
+          <DropdownMenuItem onSelect={onOpenService} data-testid="button-service-context">
+            <ClipboardList className="w-3.5 h-3.5 mr-2" />
+            Service
+            {!isEmptyServiceContext(serviceContext) && <span className="ml-2 h-1.5 w-1.5 rounded-full bg-green-500" aria-label="Service details filled in" />}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onSaveMarkdown} data-testid="button-save-markdown" title="Save the English as a markdown file (also saved automatically when you stop recording)">
+            <Download className="w-3.5 h-3.5 mr-2" />
+            Save .md
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onSummary} data-testid="open-summary" title="Summarise the sermon from a saved transcript">
+            <FileText className="w-3.5 h-3.5 mr-2" />
+            Summary
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onOpenStats} data-testid="open-stats" title="What this service cost, how long it was, how many words">
+            <BarChart3 className="w-3.5 h-3.5 mr-2" />
+            Stats
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onAnalyseService} data-testid="analyse-service" title="Find the sermon, its length, themes and topics, and save them in the statistics database">
+            <BarChart3 className="w-3.5 h-3.5 mr-2" />
+            Analyse service
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={onOpenShortcuts} data-testid="open-shortcuts">
+            <Keyboard className="w-3.5 h-3.5 mr-2" />
+            Keyboard shortcuts
+            <span className="ml-4 text-xs text-muted-foreground">{shortcutHint('shortcuts', isMac)}</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <Popover open={isListenerPopoverOpen} onOpenChange={setIsListenerPopoverOpen}>
         <PopoverTrigger asChild>
