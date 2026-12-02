@@ -10,6 +10,9 @@ import {
   activeOverlapSeconds, analyseService, countWords, parseAnalysis, tagsFrom, type AnalysisRow,
 } from '../../server/lib/sermon-analysis';
 import { parseAnalysisRequest } from '../../server/lib/analysis-request';
+import { BIBLE_BOOK_NAMES, bookNumberFor, passageLabel } from '../../shared/bible-book-names';
+import { BIBLE_BOOKS } from '../../client/src/lib/sermon/bible-books.generated';
+import { plannedPassageRefs } from '../../client/src/lib/sermon/stats-client';
 import { saveAnalysis, statsFor } from '../../server/lib/stats-service';
 import { openStatsDb } from '../../server/lib/stats-db';
 import { resetUsageForTests } from '../../server/lib/usage-meter';
@@ -32,7 +35,7 @@ describe('small helpers', () => {
 
 describe('parseAnalysis', () => {
   it('normalises tags to short lowercase English words, without duplicates', () => {
-    const a = parseAnalysis(`Sure!\n{"mainTheme":"Perseverance in Suffering!","themes":["Faith","faith","Grace"],"topics":["The Race ","${'x'.repeat(200)}"],"motifs":[],"bibleBooks":["Hebrews"],"preacher":"Unknown","summary":" A  message. "}`);
+    const a = parseAnalysis(`Sure!\n{"mainTheme":"Perseverance in Suffering!","themes":["Faith","faith","Grace"],"topics":["The Race ","${'x'.repeat(200)}"],"motifs":[],"biblePassages":[{"book":"Hebrews","chapter":12,"verseStart":1,"verseEnd":3,"role":"main"}],"preacher":"Unknown","summary":" A  message. "}`);
     expect(a.mainTheme).toBe('perseverance in suffering');
     expect(a.themes).toEqual(['faith', 'grace']);
     expect(a.topics[0]).toBe('the race');
@@ -45,10 +48,10 @@ describe('parseAnalysis', () => {
     expect(() => parseAnalysis('not json')).toThrow();
   });
   it('turns the analysis into weighted tag rows, the main theme first', () => {
-    const t = tagsFrom(parseAnalysis('{"mainTheme":"grace","themes":["grace","hope"],"topics":["a","b"],"bibleBooks":["hebrews"]}'));
+    const t = tagsFrom(parseAnalysis('{"mainTheme":"grace","themes":["grace","hope"],"topics":["a","b"],"biblePassages":[{"book":"hebrews","chapter":12,"role":"main"},{"book":"Psalm","chapter":23,"verseStart":1,"role":"quoted"}]}'));
     expect(t.filter(x => x.kind === 'theme')).toEqual([{ kind: 'theme', value: 'grace', weight: 1 }, { kind: 'theme', value: 'hope', weight: 0.9 }]);
     expect(t.filter(x => x.kind === 'topic').map(x => x.value)).toEqual(['a', 'b']);
-    expect(t.find(x => x.kind === 'bible_book')?.value).toBe('hebrews');
+    expect(t.filter(x => x.kind === 'bible_book').map(x => x.value)).toEqual(['hebrews', 'psalms']);
   });
 });
 
@@ -65,7 +68,7 @@ describe('analyseService', () => {
   it('finds the sermon, measures it without the pause and counts its words', async () => {
     model.replies = [
       '{"start":3,"end":4,"confidence":"high","reason":"r","before":"b","after":"a","bibleText":"Hebrews 12"}',
-      '{"mainTheme":"perseverance","themes":["faith"],"topics":["the race"],"motifs":["running"],"bibleBooks":["hebrews"],"preacher":"Rev. Smith","summary":"S."}',
+      '{"mainTheme":"perseverance","themes":["faith"],"topics":["the race"],"motifs":["running"],"biblePassages":[{"book":"Hebrews","chapter":12}],"preacher":"Rev. Smith","summary":"S."}',
     ];
     // pause from 1_300_000 to 1_400_000 inside the sermon (rows 2-3: 1_200_000 .. 1_500_000)
     const activity = [{ from: 900_000, to: 1_300_000 }, { from: 1_400_000, to: 2_000_000 }];
@@ -138,5 +141,72 @@ describe('request parsing and storage', () => {
     expect(again.tags.map(t => t.value)).toEqual(['hope']);
     expect(statsFor('svc', db).service?.mainTheme).toBe('hope');
     db.close();
+  });
+});
+
+describe('Bible passages: book AND chapter', () => {
+  it('uses the same 66 books, in the same order, as the generated table', () => {
+    expect(BIBLE_BOOK_NAMES).toEqual(BIBLE_BOOKS.map(b => b.en));
+    BIBLE_BOOKS.forEach(b => expect(bookNumberFor(b.en)).toBe(b.n));
+  });
+
+  it('reads the model\'s book names loosely', () => {
+    expect(bookNumberFor('romans')).toBe(45);
+    expect(bookNumberFor('Psalm')).toBe(19);
+    expect(bookNumberFor('1st John')).toBe(62);
+    expect(bookNumberFor('II Kings')).toBe(12);
+    expect(bookNumberFor('Song of Songs')).toBe(22);
+    expect(bookNumberFor('Revelations')).toBe(66);
+    expect(bookNumberFor('Hezekiah')).toBeNull();
+  });
+
+  it('labels a chapter, a verse and a range', () => {
+    expect(passageLabel({ bookNumber: 45, chapter: 8, verseStart: null, verseEnd: null })).toBe('Romans 8');
+    expect(passageLabel({ bookNumber: 45, chapter: 8, verseStart: 28, verseEnd: null })).toBe('Romans 8:28');
+    expect(passageLabel({ bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 })).toBe('Romans 8:1-11');
+  });
+
+  it('keeps real books with a chapter, drops the rest and repairs odd verses', () => {
+    const a = parseAnalysis(JSON.stringify({ mainTheme: 'x', biblePassages: [
+      { book: 'Romans', chapter: 8, verseStart: 1, verseEnd: 11, role: 'main' },
+      { book: 'romans', chapter: '8', verseStart: 1, verseEnd: 11, role: 'quoted' }, // same passage again
+      { book: 'John', chapter: 3, verseStart: 16, verseEnd: 2 }, // end before start: end dropped
+      { book: 'Nowhere', chapter: 1 },
+      { book: 'Psalms', chapter: 999 },
+      { book: 'Acts' },
+    ] }));
+    expect(a.passages.map(p => `${passageLabel(p)}|${p.role}`)).toEqual(['Romans 8:1-11|main', 'John 3:16|quoted']);
+    expect(a.bibleBooks).toEqual(['romans', 'john']);
+  });
+
+  it('stores the planned and the preached passages, chapter included, and replaces them on a re-run', async () => {
+    const db = openStatsDb(':memory:');
+    const meta = { serviceDate: '2026-12-06', title: 'T', passages: 'Romeinen 8:1-11', recordingSeconds: null, provider: 'claude', model: '' };
+    model.replies = ['{"start":1,"end":2,"confidence":"high"}', '{"mainTheme":"grace","biblePassages":[{"book":"Romans","chapter":8,"verseStart":1,"verseEnd":11,"role":"main"},{"book":"Genesis","chapter":3,"role":"quoted"}]}'];
+    const planned = [{ bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 }];
+    const result = await analyseService({ rows: rows().slice(0, 2), activity: [], recordingSeconds: null, typedPreacher: '', plannedPassages: planned }, opts);
+    const stored = saveAnalysis('svc', result, meta, db);
+    expect(stored.passages.map(p => `${p.source}:${p.label}`)).toEqual(['main:Romans 8:1-11', 'quoted:Genesis 3', 'planned:Romans 8:1-11']);
+    expect(stored.passages[0]).toMatchObject({ bookNumber: 45, book: 'romans', chapter: 8, verseStart: 1, verseEnd: 11 });
+    expect(stored.passages[1]).toMatchObject({ book: 'genesis', chapter: 3, verseStart: null });
+
+    model.replies = ['{"start":1,"end":2,"confidence":"high"}', '{"mainTheme":"x","biblePassages":[{"book":"John","chapter":1}]}'];
+    const again = saveAnalysis('svc', await analyseService({ rows: rows().slice(0, 2), activity: [], recordingSeconds: null, typedPreacher: '' }, opts), meta, db);
+    expect(again.passages.map(p => p.label)).toEqual(['John 1']);
+    db.close();
+  });
+
+  it('takes the typed passages from the page and refuses nonsense', () => {
+    expect(plannedPassageRefs('Romeinen 8:1-11\nkletspraak\nJohannes 3')).toEqual([
+      { bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 },
+      { bookNumber: 43, chapter: 3, verseStart: null, verseEnd: null },
+    ]);
+    const p = parseAnalysisRequest({ rows: [{ en: 'x' }], plannedPassages: [
+      { bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 }, { bookNumber: 99, chapter: 1 }, { bookNumber: 45, chapter: 0 }, { bookNumber: 45, chapter: 8, verseEnd: 5 }, 'x',
+    ] })!;
+    expect(p.analysis.plannedPassages).toEqual([
+      { bookNumber: 45, chapter: 8, verseStart: 1, verseEnd: 11 },
+      { bookNumber: 45, chapter: 8, verseStart: null, verseEnd: null },
+    ]);
   });
 });

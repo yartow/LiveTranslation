@@ -2,6 +2,7 @@
 // "Today's service" fields. Everything is re-typed field by field and length-capped, like parseSermonItems.
 
 import type { AnalysisInput, AnalysisRow, ActiveInterval } from './sermon-analysis';
+import { BIBLE_BOOK_NAMES, type PassageRef } from '../../shared/bible-book-names';
 
 const MAX_ROWS = 5000;
 const MAX_TEXT = 100_000;
@@ -40,10 +41,24 @@ export function parseAnalysisRequest(body: unknown): ParsedAnalysisRequest | nul
       if (from !== undefined && to !== undefined && to > from) activity.push({ from, to });
     }
   }
+  // The passages typed into Today's service, resolved by the page (it reads the Dutch book names).
+  const plannedPassages: PassageRef[] = [];
+  if (Array.isArray(b.plannedPassages)) {
+    for (const raw of b.plannedPassages.slice(0, 20)) {
+      const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const bookNumber = p.bookNumber, chapter = p.chapter;
+      if (typeof bookNumber !== 'number' || !Number.isInteger(bookNumber) || bookNumber < 1 || bookNumber > BIBLE_BOOK_NAMES.length) continue;
+      if (typeof chapter !== 'number' || !Number.isInteger(chapter) || chapter < 1 || chapter > 150) continue;
+      const verse = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 176 ? v : null);
+      const verseStart = verse(p.verseStart);
+      const verseEnd = verseStart !== null ? verse(p.verseEnd) : null;
+      plannedPassages.push({ bookNumber, chapter, verseStart, verseEnd: verseEnd !== null && verseEnd >= verseStart! ? verseEnd : null });
+    }
+  }
   const recording = typeof b.recordingSeconds === 'number' && Number.isFinite(b.recordingSeconds) && b.recordingSeconds >= 0 ? b.recordingSeconds : null;
   const ctx = (b.serviceContext && typeof b.serviceContext === 'object' ? b.serviceContext : {}) as Record<string, unknown>;
   return {
-    analysis: { rows, activity, recordingSeconds: recording, typedPreacher: str(ctx.preacher, 120) },
+    analysis: { rows, activity, recordingSeconds: recording, typedPreacher: str(ctx.preacher, 120), plannedPassages },
     serviceDate: serviceDateOf(b.serviceDate),
     title: str(ctx.title, 200),
     passages: str(ctx.passages, 600),

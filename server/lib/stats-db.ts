@@ -59,10 +59,27 @@ export interface ServiceTag {
   weight: number;
 }
 
+/** A Bible passage of one service: where in the Bible, not only which book. */
+export interface ServicePassage {
+  /** 'planned' = typed into Today's service; 'main' = the text the sermon is about; 'quoted' = another passage it uses. */
+  source: 'planned' | 'main' | 'quoted';
+  /** 1..66 in canonical order (Genesis = 1). */
+  bookNumber: number;
+  /** Lowercase English name, e.g. "romans", "1 corinthians". */
+  book: string;
+  chapter: number;
+  /** null = the whole chapter. */
+  verseStart: number | null;
+  verseEnd: number | null;
+  /** "Romans 8:1-11". */
+  label: string;
+}
+
 export interface ServiceStats {
   service: ServiceRecord | null;
   usage: UsageRow[];
   tags: ServiceTag[];
+  passages: ServicePassage[];
 }
 
 const MIGRATIONS: string[] = [
@@ -115,6 +132,20 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX service_tags_by_value ON service_tags (kind, value);
    CREATE INDEX service_tags_by_service ON service_tags (service_id);`,
+  // 2: the Bible passages of a service with book AND chapter (and verses), not just the book names in service_tags.
+  `CREATE TABLE service_passages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     service_id TEXT NOT NULL,
+     source TEXT NOT NULL,
+     book_number INTEGER NOT NULL,
+     book TEXT NOT NULL,
+     chapter INTEGER NOT NULL,
+     verse_start INTEGER,
+     verse_end INTEGER,
+     label TEXT NOT NULL
+   );
+   CREATE INDEX service_passages_by_service ON service_passages (service_id);
+   CREATE INDEX service_passages_by_place ON service_passages (book_number, chapter);`,
 ];
 
 const nowIso = (): string => new Date().toISOString();
@@ -180,6 +211,28 @@ export class StatsDb {
     }
   }
 
+  /** Replaces every passage of the service (a re-run analysis must not add to the previous one). */
+  replacePassages(serviceId: string, passages: ServicePassage[]): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM service_passages WHERE service_id = ?').run(serviceId);
+      const insert = this.db.prepare('INSERT INTO service_passages (service_id, source, book_number, book, chapter, verse_start, verse_end, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const p of passages) insert.run(serviceId, p.source, p.bookNumber, p.book, p.chapter, p.verseStart, p.verseEnd, p.label);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  getPassages(serviceId: string): ServicePassage[] {
+    return (this.db.prepare("SELECT source, book_number, book, chapter, verse_start, verse_end, label FROM service_passages WHERE service_id = ? ORDER BY CASE source WHEN 'main' THEN 0 WHEN 'quoted' THEN 1 ELSE 2 END, id").all(serviceId) as Array<Record<string, unknown>>)
+      .map(r => ({
+        source: r.source as ServicePassage['source'], bookNumber: Number(r.book_number), book: String(r.book), chapter: Number(r.chapter),
+        verseStart: r.verse_start === null ? null : Number(r.verse_start), verseEnd: r.verse_end === null ? null : Number(r.verse_end), label: String(r.label),
+      }));
+  }
+
   /** Stores absolute usage totals (cumulative since the server started): repeating a flush changes nothing. */
   saveUsage(serviceId: string, rows: UsageRow[]): void {
     if (rows.length === 0) return;
@@ -243,7 +296,7 @@ export class StatsDb {
   }
 
   getStats(serviceId: string): ServiceStats {
-    return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId) };
+    return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId), passages: this.getPassages(serviceId) };
   }
 
   close(): void { this.db.close(); }

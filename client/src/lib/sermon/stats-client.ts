@@ -3,7 +3,7 @@
 
 import type { SegmentStoreState } from './segment-store';
 import type { ActiveInterval } from './activity';
-import type { ServiceContext } from './service-context';
+import { parsePassages, type ServiceContext } from './service-context';
 
 export interface UsageRowDto {
   provider: 'openai' | 'anthropic' | 'ollama';
@@ -37,6 +37,7 @@ export interface ServiceStatsDto {
   usage: UsageRowDto[];
   totals: { openaiUsd: number | null; anthropicUsd: number | null; ollamaCalls: number; openaiTokens: number; anthropicTokens: number; incomplete: boolean };
   tags: Array<{ kind: 'theme' | 'topic' | 'motif' | 'bible_book'; value: string; weight: number }>;
+  passages: Array<{ source: 'planned' | 'main' | 'quoted'; bookNumber: number; book: string; chapter: number; verseStart: number | null; verseEnd: number | null; label: string }>;
   pricesAsOf: string;
 }
 
@@ -66,6 +67,8 @@ export interface AnalysisRequest {
   activity: ActiveInterval[];
   recordingSeconds: number | null;
   serviceContext: Pick<ServiceContext, 'title' | 'preacher' | 'passages'>;
+  /** The typed passages with book and chapter, resolved here because the Dutch book names are parsed on the page. */
+  plannedPassages: Array<{ bookNumber: number; chapter: number; verseStart: number | null; verseEnd: number | null }>;
   /** Local date, YYYY-MM-DD. */
   serviceDate: string;
   translationProvider: 'openai' | 'claude' | 'ollama';
@@ -83,6 +86,11 @@ export async function requestAnalysis(req: AnalysisRequest, signal?: AbortSignal
     body: JSON.stringify(req),
     signal,
   }));
+}
+
+/** The passages typed into Today's service that the page could read, as the server stores them. */
+export function plannedPassageRefs(passages: string): AnalysisRequest['plannedPassages'] {
+  return parsePassages(passages).flatMap(p => (p.ref ? [{ bookNumber: p.ref.bookNumber, chapter: p.ref.chapter, verseStart: p.ref.verseStart, verseEnd: p.ref.verseEnd }] : []));
 }
 
 /** "1 h 12 min", "7 min 05 s", "45 s"; '–' when unknown. */

@@ -1,7 +1,7 @@
 // Glue between the in-memory usage meter and the stats database: periodic flush, and the two requests the page makes
 // (the Stats dialog's numbers, "Analyse service"). Kept out of routes.ts so it can be tested without HTTP.
 
-import { getStatsDb, type ServiceRecord, type ServiceTag, type StatsDb } from './stats-db';
+import { getStatsDb, type ServicePassage, type ServiceRecord, type ServiceTag, type StatsDb } from './stats-db';
 import { takeDirtyServices, totalsFor, usageFor, UNATTRIBUTED, type UsageRow, type UsageTotals } from './usage-meter';
 import { PRICES_AS_OF } from './llm/prices';
 import type { AnalysisResult } from './sermon-analysis';
@@ -33,6 +33,8 @@ export interface ServiceStatsResponse {
   usage: UsageRow[];
   totals: UsageTotals;
   tags: ServiceTag[];
+  /** Bible passages with book and chapter: the typed ones and those the analysis found. */
+  passages: ServicePassage[];
   pricesAsOf: string;
 }
 
@@ -40,10 +42,10 @@ export function statsFor(serviceId: string, db: StatsDb | null = getStatsDb()): 
   flushUsage(db);
   if (!db) {
     const usage = usageFor(serviceId);
-    return { stored: false, service: null, usage, totals: totalsFor(usage), tags: [], pricesAsOf: PRICES_AS_OF };
+    return { stored: false, service: null, usage, totals: totalsFor(usage), tags: [], passages: [], pricesAsOf: PRICES_AS_OF };
   }
-  const { service, usage, tags } = db.getStats(serviceId);
-  return { stored: true, service, usage, totals: totalsFor(usage), tags, pricesAsOf: PRICES_AS_OF };
+  const { service, usage, tags, passages } = db.getStats(serviceId);
+  return { stored: true, service, usage, totals: totalsFor(usage), tags, passages, pricesAsOf: PRICES_AS_OF };
 }
 
 export interface AnalysisMeta {
@@ -79,5 +81,6 @@ export function saveAnalysis(serviceId: string, result: AnalysisResult, meta: An
     analysisModel: meta.model,
   });
   db.replaceTags(serviceId, tagsFrom(result.analysis));
+  db.replacePassages(serviceId, result.passages);
   return statsFor(serviceId, db);
 }
