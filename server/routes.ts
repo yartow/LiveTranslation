@@ -23,6 +23,7 @@ import {
 import { withUsage, cleanServiceId } from './lib/usage-meter';
 import { statsFor, saveAnalysis, saveMeasured, startUsageFlush } from './lib/stats-service';
 import { parseServiceRecord } from './lib/service-record-request';
+import { appVersion } from './lib/app-version';
 import { getStatsDb, type StatsDb } from './lib/stats-db';
 import { analyseService } from './lib/sermon-analysis';
 import { parseAnalysisRequest } from './lib/analysis-request';
@@ -161,6 +162,7 @@ function parseGlossaryName(value: unknown, kind: 'csv' | 'md'): string | null | 
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  appVersion(); // read now: the folder may be updated while this server keeps running
   startUsageFlush(); // model usage per service -> the stats database, once a minute (usage-meter.ts, stats-service.ts)
 
   // Legacy file-upload transcription endpoint (used by tests / direct API consumers)
@@ -507,8 +509,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // The list of records, deleting one, the operator's note, and what the page measured (saved on Stop). The POST and
-  // DELETE routes are safe from other web pages: a JSON body or DELETE needs a CORS preflight this server never grants.
+  // The list of records, deleting one, the operator's note, and what the page measured (saved on Stop). Another web
+  // page cannot send PUT or DELETE here (a CORS preflight this server never grants); it could send a form POST, so
+  // the POST also asks for the custom header the Restart button uses.
   const statsRoute = (handler: (req: Request, res: Response, db: StatsDb) => void) => (req: Request, res: Response) => {
     if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available on the operator\'s machine' });
     const db = getStatsDb();
@@ -548,6 +551,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }));
 
   app.post('/api/sermon/service-record', rateLimiter, statsRoute((req, res, db) => {
+    if (!hasRestartHeader(req.headers)) return void res.status(403).json({ error: 'Missing request header' });
     const id = recordId(req.body?.sessionId, res);
     if (!id) return;
     const record = parseServiceRecord(req.body);

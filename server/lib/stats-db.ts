@@ -14,6 +14,7 @@ import { mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { DATA_DIR } from './app-root';
 import type { UsageRow } from './usage-meter';
+import type { ServicePart } from './service-parts';
 import type { CorrectionEffort, Reliability, SettingsUsed, SongSung } from '../../shared/service-record';
 
 // The few parts of node:sqlite's DatabaseSync this file uses (the installed @types/node predates the module).
@@ -179,6 +180,8 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (service_id, song_id)
    );
    CREATE TABLE deleted_services (id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL);`,
+  // 4: per page load, see service-parts.ts.
+  `ALTER TABLE services ADD COLUMN parts_json TEXT NOT NULL DEFAULT '';`,
 ];
 
 const parsed = <T>(v: unknown): T | null => {
@@ -344,6 +347,15 @@ export class StatsDb {
 
   getStats(serviceId: string): ServiceStats {
     return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId), passages: this.getPassages(serviceId), songs: this.getSongs(serviceId) };
+  }
+
+  getParts(serviceId: string): Record<string, ServicePart> {
+    const r = this.db.prepare('SELECT parts_json FROM services WHERE id = ?').get(serviceId) as { parts_json: string } | undefined;
+    return parsed<Record<string, ServicePart>>(r?.parts_json) ?? {};
+  }
+
+  setParts(serviceId: string, parts: Record<string, ServicePart>): void {
+    this.db.prepare('UPDATE services SET parts_json = ? WHERE id = ?').run(JSON.stringify(parts), serviceId);
   }
 
   replaceSongs(serviceId: string, songs: SongSung[]): void {

@@ -3,6 +3,8 @@
 import type { CorrectionEffort, Reliability, SettingsUsed, SongSung } from '../../shared/service-record';
 
 export interface ParsedServiceRecord {
+  /** One per page load, so a service continued after a reload is added up rather than overwritten. */
+  pageId: string;
   serviceDate: string;
   title: string;
   preacher: string;
@@ -26,6 +28,7 @@ export function parseServiceRecord(body: unknown): ParsedServiceRecord | null {
   if (typeof b.serviceDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.serviceDate)) return null;
   const c = obj(b.correction), s = obj(b.settings), r = obj(b.reliability);
   return {
+    pageId: str(b.pageId, 20).replace(/[^a-z0-9]/gi, '') || 'page',
     serviceDate: b.serviceDate,
     title: str(b.title, 200),
     preacher: str(b.preacher, 120),
@@ -39,7 +42,7 @@ export function parseServiceRecord(body: unknown): ParsedServiceRecord | null {
     },
     reliability: {
       chunks: num(r.chunks), typicalDelayMs: numOrNull(r.typicalDelayMs), worstDelayMs: numOrNull(r.worstDelayMs),
-      translations: num(r.translations), translationFailures: num(r.translationFailures), rateLimited: num(r.rateLimited),
+      translations: num(r.translations), translationFailures: num(r.translationFailures), rateLimited: num(r.rateLimited), failedRows: num(r.failedRows),
       reconnects: num(r.reconnects), micFailovers: num(r.micFailovers),
     },
     songs: (Array.isArray(b.songs) ? b.songs.slice(0, 50) : [])

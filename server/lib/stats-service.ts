@@ -9,6 +9,7 @@ import { tagsFrom } from './sermon-analysis';
 import type { SongSung } from '../../shared/service-record';
 import type { ParsedServiceRecord } from './service-record-request';
 import { appVersion } from './app-version';
+import { combineParts } from './service-parts';
 
 /** Writes the usage of every service that changed since the last flush. Never throws. */
 export function flushUsage(db: StatsDb | null = getStatsDb()): void {
@@ -72,7 +73,8 @@ export function saveAnalysis(serviceId: string, result: AnalysisResult, meta: An
       passages: meta.passages,
       preacher: result.preacher,
       preacherSource: result.preacherSource,
-      recordingSeconds: meta.recordingSeconds,
+      // The measured total (all page loads) beats what the analysing page saw.
+      recordingSeconds: Object.keys(db.getParts(serviceId)).length ? undefined : meta.recordingSeconds,
       sermonSeconds: result.sermonSeconds,
       sermonTiming: result.sermonTiming,
       sermonWordsNl: result.sermonWordsNl,
@@ -98,16 +100,19 @@ export function saveMeasured(serviceId: string, r: ParsedServiceRecord, db: Stat
   if (db.isDeleted(serviceId)) return;
   db.transaction(() => {
     db.ensureService(serviceId, r.serviceDate);
+    const parts = { ...db.getParts(serviceId), [r.pageId]: { recordingSeconds: r.recordingSeconds, reliability: r.reliability } };
+    db.setParts(serviceId, parts);
+    const whole = combineParts(Object.values(parts));
     db.updateService(serviceId, {
       serviceDate: r.serviceDate,
       title: r.title || undefined,
       passages: r.passages || undefined,
       ...(r.preacher ? { preacher: r.preacher, preacherSource: 'typed' as const } : {}),
-      recordingSeconds: r.recordingSeconds ?? undefined,
+      recordingSeconds: whole.recordingSeconds ?? undefined,
       rowCount: r.rowCount,
       correction: r.correction,
       settings: { ...r.settings, appVersion: appVersion() },
-      reliability: r.reliability,
+      reliability: whole.reliability,
     });
     db.replaceSongs(serviceId, r.songs);
   });

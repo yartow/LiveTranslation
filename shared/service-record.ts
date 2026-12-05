@@ -26,8 +26,11 @@ export interface Reliability {
   chunks: number;
   typicalDelayMs: number | null;
   worstDelayMs: number | null;
+  /** Translate calls made, and how many of them failed as a whole. */
   translations: number;
   translationFailures: number;
+  /** Rows that came back with an error from a call that otherwise worked. */
+  failedRows: number;
   rateLimited: number;
   reconnects: number;
   micFailovers: number;

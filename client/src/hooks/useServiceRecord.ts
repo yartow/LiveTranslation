@@ -1,8 +1,10 @@
 // Saves the measured part of the service record (POST /api/sermon/service-record) without a model call: every
 // minute while recording, on Stop and shortly after (the last words land late), and after later corrections.
-// A page that never recorded saves nothing.
+// A page that never recorded saves nothing. Settings and "Today's service" are as they were while recording, so
+// changing them afterwards cannot rewrite the record. `pageId` lets the server add up a service that continued
+// after a reload.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SettingsUsed } from '../../../shared/service-record';
 import type { ActiveInterval } from '@/lib/sermon/activity';
 import type { PipelineStats } from '@/lib/sermon/pipeline-stats';
@@ -23,25 +25,32 @@ export function useServiceRecord(opts: {
   const { state, isRecording } = opts;
   const latest = useLatest(opts);
   const dateRef = useRef('');
+  const [pageId] = useState(() => Math.random().toString(36).slice(2, 10));
+  const frozenRef = useRef({ settingsUsed: opts.settingsUsed, serviceContext: opts.serviceContext });
+  useEffect(() => {
+    if (isRecording) frozenRef.current = { settingsUsed: opts.settingsUsed, serviceContext: opts.serviceContext };
+  });
 
   const save = useCallback(() => {
     const o = latest.current;
     const s = o.stateRef.current;
     if (!dateRef.current) return;
     const activity = o.getActivity(s.sessionId);
+    const { settingsUsed, serviceContext } = frozenRef.current;
     fetch('/api/sermon/service-record', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CTT-Restart': '1' },
       body: JSON.stringify({
         sessionId: s.sessionId,
+        pageId,
         serviceDate: dateRef.current,
-        title: o.serviceContext.title,
-        preacher: o.serviceContext.preacher,
-        passages: o.serviceContext.passages,
+        title: serviceContext.title,
+        preacher: serviceContext.preacher,
+        passages: serviceContext.passages,
         recordingSeconds: activity.intervals.length ? activity.seconds : null,
         rowCount: s.ids.length,
         correction: correctionEffort(s),
-        settings: o.settingsUsed,
+        settings: settingsUsed,
         reliability: o.pipelineStats.serviceTotals(),
         songs: songsSung(s),
       }),
@@ -49,7 +58,7 @@ export function useServiceRecord(opts: {
       res => { if (!res.ok) console.warn('[service-record] not saved: HTTP', res.status); },
       err => console.warn('[service-record] not saved:', err instanceof Error ? err.message : err),
     );
-  }, [latest]);
+  }, [latest, pageId]);
 
   const wasRecordingRef = useRef(false);
   useEffect(() => {

@@ -144,7 +144,7 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
       if (stats) {
         stats.translateOk(Date.now() - callStartedAt);
         for (const r of results) {
-          if (r.status === 'error') stats.translateError(/rate limit/i.test(r.error), Date.now());
+          if (r.status === 'error') stats.rowError(/rate limit/i.test(r.error), Date.now());
         }
       }
       const byId = new Map(results.map(r => [r.id, r]));
@@ -211,7 +211,8 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
         : err instanceof Error && err.name === 'AbortError'
         ? 'Translation request timed out'
         : err instanceof Error ? err.message : 'Translation request failed';
-      stats?.translateError(/rate limit|429/i.test(message), Date.now());
+      // Your own "Stop translating" is not a failure.
+      if (!stoppedSignalsRef.current.has(signal)) stats?.translateError(/rate limit|429/i.test(message), Date.now());
       for (const item of items) {
         dispatch({ type: 'SET_ERROR', id: item.id, error: message, requestHash: item.requestHash });
       }
