@@ -4,6 +4,8 @@
 // popover polls snapshot(now) once a second, because "how long has the oldest chunk been waiting"
 // changes with time alone, with no event to subscribe to.
 
+import type { Reliability } from '../../../../shared/service-record';
+
 export type HealthLevel = 'ok' | 'warn' | 'bad';
 
 export interface PipelineSnapshot {
@@ -49,6 +51,9 @@ export class PipelineStats {
   private reconnectCount = 0;
   private translateMs: number[] = [];
   private errors: Array<{ at: number; rateLimited: boolean }> = [];
+  // Whole-page totals for the service record (the fields above only hold the recent past).
+  private allDelays: number[] = [];
+  private totals = { translations: 0, translationFailures: 0, rateLimited: 0, micFailovers: 0 };
 
   /** A chunk was handed to the server. */
   chunkSent(chunkIndex: number, now: number): void {
@@ -61,6 +66,7 @@ export class PipelineStats {
       if (index >= done) return;
       this.delays.push(Math.max(0, now - sentAt));
       if (this.delays.length > SAMPLES) this.delays.shift();
+      if (this.allDelays.length < 20_000) this.allDelays.push(Math.max(0, now - sentAt));
       this.pending.delete(index);
     });
   }
@@ -68,12 +74,29 @@ export class PipelineStats {
   reconnecting(): void { this.reconnectCount++; }
 
   translateOk(ms: number): void {
+    this.totals.translations++;
     this.translateMs.push(ms);
     if (this.translateMs.length > SAMPLES) this.translateMs.shift();
   }
 
   translateError(rateLimited: boolean, now: number): void {
+    this.totals.translations++;
+    this.totals.translationFailures++;
+    if (rateLimited) this.totals.rateLimited++;
     this.errors.push({ at: now, rateLimited });
+  }
+
+  /** The microphone failed or changed under the recording and another one took over. */
+  micFailover(): void { this.totals.micFailovers++; }
+
+  serviceTotals(): Reliability {
+    return {
+      chunks: this.allDelays.length,
+      typicalDelayMs: median(this.allDelays),
+      worstDelayMs: this.allDelays.length ? this.allDelays.reduce((a, b) => Math.max(a, b), 0) : null,
+      reconnects: this.reconnectCount,
+      ...this.totals,
+    };
   }
 
   /** A new recording: nothing from the last one is still pending. */

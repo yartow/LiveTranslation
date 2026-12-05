@@ -21,8 +21,9 @@ import {
   saveTranscript, isValidSessionId, isTranscriptName, listTranscripts, readTranscript, readSummary, saveSummary, SummaryExistsError,
 } from './lib/transcript-file';
 import { withUsage, cleanServiceId } from './lib/usage-meter';
-import { statsFor, saveAnalysis, startUsageFlush } from './lib/stats-service';
-import { getStatsDb } from './lib/stats-db';
+import { statsFor, saveAnalysis, saveMeasured, startUsageFlush } from './lib/stats-service';
+import { parseServiceRecord } from './lib/service-record-request';
+import { getStatsDb, type StatsDb } from './lib/stats-db';
 import { analyseService } from './lib/sermon-analysis';
 import { parseAnalysisRequest } from './lib/analysis-request';
 import { DEFAULT_SUMMARY_SIZE, isSummarySize } from '../shared/summary-size';
@@ -505,6 +506,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ error: 'Could not read the statistics' });
     }
   });
+
+  // The list of records, deleting one, the operator's note, and what the page measured (saved on Stop). The POST and
+  // DELETE routes are safe from other web pages: a JSON body or DELETE needs a CORS preflight this server never grants.
+  const statsRoute = (handler: (req: Request, res: Response, db: StatsDb) => void) => (req: Request, res: Response) => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available on the operator\'s machine' });
+    const db = getStatsDb();
+    if (!db) return res.status(503).json({ error: 'The statistics database is not available (it needs Node 22.13 or newer).' });
+    try {
+      handler(req, res, db);
+    } catch (err) {
+      console.error('[stats] request failed:', err);
+      res.status(500).json({ error: 'The statistics could not be read or written' });
+    }
+  };
+  const recordId = (value: unknown, res: Response): string | null => {
+    const id = cleanServiceId(value);
+    if (id !== 'unattributed') return id;
+    res.status(400).json({ error: 'Invalid session id' });
+    return null;
+  };
+
+  app.get('/api/sermon/services', rateLimiter, statsRoute((_req, res, db) => {
+    res.json({ services: db.listServices() });
+  }));
+
+  app.delete('/api/sermon/services/:id', rateLimiter, statsRoute((req, res, db) => {
+    const id = recordId(req.params.id, res);
+    if (!id) return;
+    db.deleteService(id);
+    res.json({ ok: true });
+  }));
+
+  app.put('/api/sermon/services/:id/note', rateLimiter, statsRoute((req, res, db) => {
+    const id = recordId(req.params.id, res);
+    if (!id) return;
+    if (typeof req.body?.note !== 'string') return void res.status(400).json({ error: 'Invalid note' });
+    db.undelete(id);
+    db.updateService(id, { note: req.body.note.replace(/\s+/g, ' ').trim().slice(0, 300) });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/sermon/service-record', rateLimiter, statsRoute((req, res, db) => {
+    const id = recordId(req.body?.sessionId, res);
+    if (!id) return;
+    const record = parseServiceRecord(req.body);
+    if (!record) return void res.status(400).json({ error: 'Invalid record' });
+    saveMeasured(id, record, db);
+    res.json({ ok: true });
+  }));
 
   app.post('/api/sermon/analyse', rateLimiter, async (req, res) => {
     if (!isOperatorRequest(req.socket.remoteAddress)) return res.status(403).json({ error: 'Only available on the operator\'s machine' });

@@ -3,6 +3,8 @@ import { BarChart3, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { ActiveInterval } from '@/lib/sermon/activity';
+import ServiceList from './ServiceList';
+import ServiceRecordDetails from './ServiceRecordDetails';
 import type { ServiceContext } from '@/lib/sermon/service-context';
 import {
   fetchStats, formatDuration, formatUsd, plannedPassageRefs, requestAnalysis, type AnalysisRowDto, type ServiceStatsDto,
@@ -51,21 +53,26 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
   const [analysing, setAnalysing] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
+  // Which record is shown (this page's, or one picked from the list), and whether the list is showing.
+  const [viewId, setViewId] = useState(sessionId);
+  const [listing, setListing] = useState(false);
+  const isOwn = viewId === sessionId;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (id: string) => {
+    setStats(null);
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
     setLoading(true);
     setError(null);
     try {
-      setStats(await fetchStats(sessionId, controller.signal));
+      setStats(await fetchStats(id, controller.signal));
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not read the statistics');
     } finally {
       if (controllerRef.current === controller) setLoading(false);
     }
-  }, [sessionId]);
+  }, []);
 
   const analyse = useCallback(async () => {
     controllerRef.current?.abort();
@@ -100,17 +107,25 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
   useEffect(() => {
     if (!open) { controllerRef.current?.abort(); return; }
     setRecordingSeconds(getActivity(sessionId).seconds);
-    if (analyseOnOpen) { onAnalyseStarted(); void analyse(); } else void load();
+    setViewId(sessionId);
+    setListing(false);
+    if (analyseOnOpen) { onAnalyseStarted(); void analyse(); } else void load(sessionId);
     return () => controllerRef.current?.abort();
     // Runs when the dialog opens; analyse/load change with the settings and must not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const openRecord = (id: string) => {
+    setViewId(id);
+    setListing(false);
+    void load(id);
+  };
+
   const service = stats?.service ?? null;
   const t = stats?.totals;
   const tags = (kind: string) => (stats?.tags ?? []).filter(x => x.kind === kind).map(x => x.value);
   // The page knows the recording time better than the database (which only has it after an analysis).
-  const recording = recordingSeconds > 0 ? recordingSeconds : service?.recordingSeconds ?? null;
+  const recording = isOwn && recordingSeconds > 0 ? recordingSeconds : service?.recordingSeconds ?? null;
   const analysed = !!service?.analysedAt;
   const preacher = service?.preacher ? `${service.preacher}${service.preacherSource === 'guessed' ? ' (guessed from the transcript)' : ''}` : '–';
 
@@ -118,7 +133,7 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-full max-w-[calc(100vw-2rem)] sm:max-w-lg max-h-[85vh] overflow-y-auto" data-testid="stats-dialog">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4" />Stats for this service</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4" />{listing ? 'All service records' : isOwn ? 'Stats for this service' : `Stats for ${service?.serviceDate ?? 'a service'}`}</DialogTitle>
           <DialogDescription>
             Costs are estimates from list prices{stats ? ` (as of ${stats.pricesAsOf})` : ''}; the provider's usage page is the exact figure.
           </DialogDescription>
@@ -131,6 +146,15 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
           </p>
         )}
 
+        <Button
+          size="sm" variant="outline" className="justify-self-start" disabled={analysing}
+          onClick={() => { setError(null); if (listing) openRecord(sessionId); else setListing(true); }}
+          data-testid="button-all-records"
+        >
+          {listing ? 'Back to this service' : 'All records'}
+        </Button>
+
+        {listing ? <ServiceList currentId={sessionId} onOpen={openRecord} onError={setError} /> : (<>
         <dl className="divide-y divide-border" data-testid="stats-list">
           <Row testId="stat-openai" label="Cost for using OpenAI API" value={formatUsd(t?.openaiUsd)} hint={t ? `${t.openaiTokens.toLocaleString()} tokens` : undefined} />
           <Row testId="stat-anthropic" label="Cost for Anthropic API" value={formatUsd(t?.anthropicUsd)} hint={t ? `${t.anthropicTokens.toLocaleString()} tokens` : undefined} />
@@ -173,14 +197,19 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
           </div>
         )}
 
+        {stats && stats.stored && <ServiceRecordDetails id={viewId} stats={stats} onError={setError} />}
+
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="text-[11px] text-muted-foreground">
             {stats && !stats.stored ? 'The statistics database is not available: nothing is saved.' : 'Saved on this computer in data/stats/services.sqlite.'}
           </p>
-          <Button size="sm" onClick={() => void analyse()} disabled={analysing || loading} data-testid="button-analyse">
-            {analysed ? 'Analyse again' : 'Analyse service'}
-          </Button>
+          {isOwn && (
+            <Button size="sm" onClick={() => void analyse()} disabled={analysing || loading} data-testid="button-analyse">
+              {analysed ? 'Analyse again' : 'Analyse service'}
+            </Button>
+          )}
         </div>
+        </>)}
       </DialogContent>
     </Dialog>
   );

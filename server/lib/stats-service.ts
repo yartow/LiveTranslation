@@ -6,6 +6,9 @@ import { takeDirtyServices, totalsFor, usageFor, UNATTRIBUTED, type UsageRow, ty
 import { PRICES_AS_OF } from './llm/prices';
 import type { AnalysisResult } from './sermon-analysis';
 import { tagsFrom } from './sermon-analysis';
+import type { SongSung } from '../../shared/service-record';
+import type { ParsedServiceRecord } from './service-record-request';
+import { appVersion } from './app-version';
 
 /** Writes the usage of every service that changed since the last flush. Never throws. */
 export function flushUsage(db: StatsDb | null = getStatsDb()): void {
@@ -35,6 +38,7 @@ export interface ServiceStatsResponse {
   tags: ServiceTag[];
   /** Bible passages with book and chapter: the typed ones and those the analysis found. */
   passages: ServicePassage[];
+  songs: SongSung[];
   pricesAsOf: string;
 }
 
@@ -42,10 +46,10 @@ export function statsFor(serviceId: string, db: StatsDb | null = getStatsDb()): 
   flushUsage(db);
   if (!db) {
     const usage = usageFor(serviceId);
-    return { stored: false, service: null, usage, totals: totalsFor(usage), tags: [], passages: [], pricesAsOf: PRICES_AS_OF };
+    return { stored: false, service: null, usage, totals: totalsFor(usage), tags: [], passages: [], songs: [], pricesAsOf: PRICES_AS_OF };
   }
-  const { service, usage, tags, passages } = db.getStats(serviceId);
-  return { stored: true, service, usage, totals: totalsFor(usage), tags, passages, pricesAsOf: PRICES_AS_OF };
+  const { service, usage, tags, passages, songs } = db.getStats(serviceId);
+  return { stored: true, service, usage, totals: totalsFor(usage), tags, passages, songs, pricesAsOf: PRICES_AS_OF };
 }
 
 export interface AnalysisMeta {
@@ -61,6 +65,7 @@ export interface AnalysisMeta {
 export function saveAnalysis(serviceId: string, result: AnalysisResult, meta: AnalysisMeta, db: StatsDb): ServiceStatsResponse {
   // One transaction: a failure in the last step must not leave the new record with the old tags or passages.
   db.transaction(() => {
+    db.undelete(serviceId);
     db.updateService(serviceId, {
       serviceDate: meta.serviceDate,
       title: meta.title,
@@ -86,4 +91,24 @@ export function saveAnalysis(serviceId: string, result: AnalysisResult, meta: An
     db.replacePassages(serviceId, result.passages);
   });
   return statsFor(serviceId, db);
+}
+
+/** Stores what the page measured (on Stop). Empty text fields never overwrite what is already there. */
+export function saveMeasured(serviceId: string, r: ParsedServiceRecord, db: StatsDb): void {
+  if (db.isDeleted(serviceId)) return;
+  db.transaction(() => {
+    db.ensureService(serviceId, r.serviceDate);
+    db.updateService(serviceId, {
+      serviceDate: r.serviceDate,
+      title: r.title || undefined,
+      passages: r.passages || undefined,
+      ...(r.preacher ? { preacher: r.preacher, preacherSource: 'typed' as const } : {}),
+      recordingSeconds: r.recordingSeconds ?? undefined,
+      rowCount: r.rowCount,
+      correction: r.correction,
+      settings: { ...r.settings, appVersion: appVersion() },
+      reliability: r.reliability,
+    });
+    db.replaceSongs(serviceId, r.songs);
+  });
 }
