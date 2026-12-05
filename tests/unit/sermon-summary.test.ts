@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { summaryBoundaries } from '../../client/src/lib/sermon/summary-client.js';
-import { cleanSummaryReply, summaryErrorMessage, SummaryError } from '../../server/lib/sermon-summary.js';
+import { cleanSummaryReply, summaryErrorMessage, summaryPrompt, SummaryError } from '../../server/lib/sermon-summary.js';
 
 describe('summaryBoundaries', () => {
   it('reads the three lines at the foot of a summary', () => {
@@ -22,5 +22,16 @@ describe('summary replies and errors', () => {
     expect(summaryErrorMessage(Object.assign(new Error('nope'), { status: 401 }), 'claude')).toBe('Anthropic: API key missing or invalid');
     expect(summaryErrorMessage(Object.assign(new Error('429'), { status: 429, code: 'insufficient_quota' }), 'openai')).toContain('out of credit');
     expect(summaryErrorMessage(new SummaryError('Read only part'))).toBe('Read only part');
+  });
+});
+
+describe('summaryPrompt', () => {
+  it('sets the length and sections per size', () => {
+    expect(summaryPrompt('small')).toContain('80-120 words');
+    expect(summaryPrompt('small')).not.toContain('## Quotes');
+    expect(summaryPrompt('medium')).toContain('300-500 words');
+    expect(summaryPrompt('medium')).not.toContain('## Questions for reflection');
+    expect(summaryPrompt('large')).toContain('900-1400 words');
+    expect(summaryPrompt('large')).toContain('## Questions for reflection');
   });
 });

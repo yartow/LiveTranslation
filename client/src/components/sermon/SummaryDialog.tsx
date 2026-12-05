@@ -1,6 +1,7 @@
 // "Summary": pick a saved transcript (or a service split over several), have the sermon translation
 // model summarise the sermon in it, and read / copy / download the result. The server writes it beside
-// the transcript as <name>-summary.md (server/lib/sermon-summary.ts).
+// the transcript as <name>-summary.md (Medium), -summary-small.md or -summary-large.md
+// (server/lib/sermon-summary.ts).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -14,6 +15,7 @@ import {
   fetchSummary, fetchTranscripts, requestSummary, summaryBoundaries,
   type SavedSummary, type SummaryModelSettings, type TranscriptInfo,
 } from '@/lib/sermon/summary-client';
+import { DEFAULT_SUMMARY_SIZE, SUMMARY_SIZES, type SummarySize } from '../../../../shared/summary-size';
 
 interface SummaryDialogProps {
   open: boolean;
@@ -24,6 +26,7 @@ interface SummaryDialogProps {
 }
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
+const SIZE_LABELS: Record<SummarySize, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
 
 const MARKDOWN_STYLE =
@@ -33,6 +36,12 @@ const MARKDOWN_STYLE =
 export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSettings }: SummaryDialogProps) {
   const [list, setList] = useState<TranscriptInfo[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [size, setSize] = useState<SummarySize>(DEFAULT_SUMMARY_SIZE);
+  /** A summary is being looked at but the chosen size has none yet (names its transcript). */
+  const [missing, setMissing] = useState('');
+  /** The transcript whose saved summary is being fetched. */
+  const [loading, setLoading] = useState('');
+  const viewRef = useRef(0); // drops the answer to a summary request that was overtaken
   const [result, setResult] = useState<SavedSummary | null>(null);
   const [working, setWorking] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
@@ -42,6 +51,9 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
   const saveCurrentRef = useLatest(saveCurrent);
 
   const show = useCallback((saved: SavedSummary | null) => {
+    viewRef.current++;
+    setMissing('');
+    setLoading('');
     setResult(saved);
     setConfirmReplace(false);
     setCopied(false);
@@ -54,6 +66,7 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
     let current = true;
     setList(null);
     setSelected([]);
+    setSize(DEFAULT_SUMMARY_SIZE);
     setError('');
     setWorking(false);
     show(null);
@@ -70,11 +83,17 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
       const first = transcripts.find(t => t.name === own) ?? transcripts[0];
       if (!first) return;
       setSelected([first.name]);
-      if (first.hasSummary) {
-        const saved = await fetchSummary(first.name);
-        if (current) show(saved);
+      if (first.summaries.includes(DEFAULT_SUMMARY_SIZE)) {
+        setLoading(first.name);
+        const request = viewRef.current;
+        const saved = await fetchSummary(first.name, DEFAULT_SUMMARY_SIZE);
+        if (current && request === viewRef.current) show(saved);
       }
-    })().catch(err => { if (current) setError(message(err)); });
+    })().catch(err => {
+      if (!current) return;
+      setLoading('');
+      setError(message(err));
+    });
     return () => {
       current = false;
       abortRef.current?.abort();
@@ -82,7 +101,10 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
   }, [open, saveCurrentRef, show]);
 
   const files = [...selected].sort(); // time order; the summary is named after the first
-  const existing = list?.find(t => t.name === files[0])?.hasSummary === true;
+  const has = (name: string, s: SummarySize) => list?.find(t => t.name === name)?.summaries.includes(s) === true;
+  const existing = has(files[0], size);
+  // The transcript whose summary is on screen, or was asked for in a size it does not have.
+  const viewing = result !== null || missing !== '' || loading !== '';
 
   const summarise = async (overwrite: boolean) => {
     const controller = new AbortController();
@@ -91,10 +113,10 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
     setError('');
     show(null);
     try {
-      const saved = await requestSummary(files, overwrite, modelSettings, controller.signal);
+      const saved = await requestSummary(files, size, overwrite, modelSettings, controller.signal);
       if (controller.signal.aborted) return;
       show(saved);
-      setList(l => l?.map(t => (t.name === files[0] ? { ...t, hasSummary: true } : t)) ?? l);
+      setList(l => l?.map(t => (t.name === files[0] && !t.summaries.includes(size) ? { ...t, summaries: [...t.summaries, size] } : t)) ?? l);
     } catch (err) {
       if (!controller.signal.aborted) setError(message(err));
     } finally {
@@ -102,18 +124,41 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
     }
   };
 
-  const view = async (name: string) => {
+  const view = async (name: string, wanted: SummarySize) => {
     setError('');
     if (files[0] !== name) setSelected([name]);
+    show(null);
+    setLoading(name);
+    const request = viewRef.current;
     try {
-      show(await fetchSummary(name));
+      const saved = await fetchSummary(name, wanted);
+      if (request === viewRef.current) show(saved);
     } catch (err) {
+      if (request !== viewRef.current) return;
+      setLoading('');
       setError(message(err));
+    }
+  };
+
+  const chooseSize = (next: SummarySize) => {
+    if (next === size) return;
+    setSize(next);
+    setConfirmReplace(false);
+    if (!viewing) return;
+    // Switching while looking at (or loading) a summary: the same transcript in the new size, or offer to make it.
+    const name = loading || missing || files[0];
+    if (has(name, next)) {
+      void view(name, next);
+    } else {
+      show(null);
+      setError('');
+      setMissing(name);
     }
   };
 
   const toggle = (name: string, on: boolean) => {
     setConfirmReplace(false);
+    setMissing('');
     setSelected(s => (on ? [...s, name] : s.filter(n => n !== name)));
   };
 
@@ -153,6 +198,22 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
 
         {error && <p className="text-sm text-destructive" role="alert" data-testid="summary-error">{error}</p>}
 
+        <div className="flex gap-1" role="group" aria-label="Summary size">
+          {SUMMARY_SIZES.map(s => (
+            <Button
+              key={s}
+              size="sm"
+              variant={s === size ? 'default' : 'outline'}
+              aria-pressed={s === size}
+              disabled={working}
+              onClick={() => chooseSize(s)}
+              data-testid={`button-summary-size-${s}`}
+            >
+              {SIZE_LABELS[s]}
+            </Button>
+          ))}
+        </div>
+
         {working ? (
           <div className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
             <Loader2 className="h-6 w-6 animate-spin" />
@@ -185,7 +246,17 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
               <Button size="sm" variant="outline" onClick={() => setConfirmReplace(true)} data-testid="button-summary-again">Make a new one</Button>
             </div>
           </>
-        ) : list === null ? (
+        ) : missing ? (
+          <div className="flex flex-col items-start gap-3 py-6 text-sm">
+            <p className="text-muted-foreground">No {size} summary of this transcript yet.</p>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => summarise(false)} data-testid="button-summary-make">
+                <FileText className="w-3.5 h-3.5" />Make it
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => show(null)}>Other transcripts</Button>
+            </div>
+          </div>
+        ) : list === null || loading ? (
           !error && <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         ) : list.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">No saved transcripts yet. One is saved when you stop recording.</p>
@@ -209,8 +280,13 @@ export default function SummaryDialog({ open, onOpenChange, saveCurrent, modelSe
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{t.preview}</span>
                   </label>
-                  {t.hasSummary && (
-                    <Button size="sm" variant="ghost" onClick={() => view(t.name)}>View summary</Button>
+                  {t.summaries.length > 0 && (
+                    <span className="text-xs text-muted-foreground" title={`Saved: ${t.summaries.map(s => SIZE_LABELS[s]).join(', ')}`}>
+                      {t.summaries.map(s => SIZE_LABELS[s][0]).join(' ')}
+                    </span>
+                  )}
+                  {t.summaries.includes(size) && (
+                    <Button size="sm" variant="ghost" onClick={() => view(t.name, size)}>View summary</Button>
                   )}
                 </li>
               ))}

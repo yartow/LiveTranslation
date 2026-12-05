@@ -13,6 +13,7 @@ import { timeoutSignal } from './llm/timeout';
 import type { ProviderName } from './llm/provider-error';
 import { describeProviderError } from './llm/provider-error';
 import type { SermonTranslationProvider } from './sermon-translate';
+import { DEFAULT_SUMMARY_SIZE, type SummarySize } from '../../shared/summary-size';
 
 /** All selected transcripts together. A two-hour service is about 120 000 characters. */
 export const MAX_TRANSCRIPT_CHARS = 400_000;
@@ -34,20 +35,20 @@ The recording may include announcements, introductions by a service leader, song
 Reply with one JSON object and nothing else:
 {"start": <number of the first paragraph of the sermon>, "end": <number of its last paragraph>, "confidence": "high" | "medium" | "low", "reason": "<one sentence>", "before": "<a few words: what came before>", "after": "<a few words: what came after>", "bibleText": "<the passages the sermon is about, as named in the transcript>"}`;
 
-export const SUMMARY_PROMPT = `You summarise a sermon. ${DATA_RULE}
-It is the sermon part of a church service, taken from a live machine translation.
+const SIZES: Record<SummarySize, { words: string; sections: string; maxTokens: number }> = {
+  small: {
+    words: '80-120',
+    maxTokens: 600,
+    sections: `## Main message
+Two sentences.
 
-- Use only what is in the transcript. Add no outside theology, interpretation or Bible content.
-- Where a passage is garbled or a name or reference looks wrong, do not guess: leave it out or mark it "(unclear in transcript)".
-- Write in plain English, about 300-500 words.
-
-Reply with the markdown document only (no code fence, no text before or after it), in exactly this format:
-
-# <Sermon title, or a short descriptive one>
-Date: <the date given in the user message>
-Bible text: <the passages given in the user message or named in the sermon>
-
-## Main message
+## Key points
+Three bullets of one line each.`,
+  },
+  medium: {
+    words: '300-500',
+    maxTokens: 2500,
+    sections: `## Main message
 Two or three sentences.
 
 ## Outline
@@ -57,7 +58,48 @@ The preacher's own points, in order, each with a short explanation.
 What listeners were called to believe or do.
 
 ## Quotes
-Up to three short sentences, copied exactly from the transcript, each on its own line as - "..."`;
+Up to three short sentences, copied exactly from the transcript, each on its own line as - "..."`,
+  },
+  large: {
+    words: '900-1400',
+    maxTokens: 4000,
+    sections: `## Main message
+A short paragraph.
+
+## Outline
+The preacher's own points, in order. Give each point a full paragraph of 100-150 words: the argument, how the preacher got there, and the illustrations and stories used. Do not shorten this section; the length asked for above matters.
+
+## Bible passages
+The passages referred to, as named in the sermon, each with a line on how it was used.
+
+## Application
+What listeners were called to believe or do.
+
+## Quotes
+Up to five short sentences, copied exactly from the transcript, each on its own line as - "..."
+
+## Questions for reflection
+Three to five questions drawn only from what the sermon said.`,
+  },
+};
+
+export function summaryPrompt(size: SummarySize): string {
+  const { words, sections } = SIZES[size];
+  return `You summarise a sermon. ${DATA_RULE}
+It is the sermon part of a church service, taken from a live machine translation.
+
+- Use only what is in the transcript. Add no outside theology, interpretation or Bible content.
+- Where a passage is garbled or a name or reference looks wrong, do not guess: leave it out or mark it "(unclear in transcript)".
+- Write in plain English, about ${words} words.
+
+Reply with the markdown document only (no code fence, no text before or after it), in exactly this format:
+
+# <Sermon title, or a short descriptive one>
+Date: <the date given in the user message>
+Bible text: <the passages given in the user message or named in the sermon>
+
+${sections}`;
+}
 
 export interface TranscriptPart {
   /** File name, YYYY-MM-DD-<session>.md. */
@@ -162,19 +204,23 @@ export interface SummaryModelOptions {
 export class SummaryError extends Error {}
 
 /** One plain-text model call (sermon-translate.ts's callSermonModel only returns a JSON field). */
-export async function callSummaryModel(system: string, user: string, opts: SummaryModelOptions, signal?: AbortSignal): Promise<string> {
+export async function callSummaryModel(
+  system: string, user: string, opts: SummaryModelOptions, signal?: AbortSignal, maxTokens = MAX_OUTPUT_TOKENS,
+): Promise<string> {
   const abort = timeoutSignal(TIMEOUT_MS, signal);
+  const cutOff = () => { throw new SummaryError('The summary was cut off at the length limit. Try again, or choose another size.'); };
   const messages = [{ role: 'system' as const, content: system }, { role: 'user' as const, content: user }];
   if (opts.provider === 'claude') {
     return postAnthropicMessage(
-      { max_tokens: MAX_OUTPUT_TOKENS, system, messages: [{ role: 'user', content: user }] },
+      { max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] },
       opts.anthropicApiKey || '',
       abort,
+      cutOff,
     );
   }
   if (opts.provider === 'ollama') {
     const response = await ollamaClient(opts.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL).chat.completions.create(
-      { model: opts.ollamaModel || DEFAULT_OLLAMA_MODEL, messages, max_tokens: MAX_OUTPUT_TOKENS, temperature: 0.2, ...OLLAMA_NO_THINKING },
+      { model: opts.ollamaModel || DEFAULT_OLLAMA_MODEL, messages, max_tokens: maxTokens, temperature: 0.2, ...OLLAMA_NO_THINKING },
       { signal: abort },
     );
     // Ollama silently drops the start of a prompt that exceeds its context window; English is about
@@ -183,12 +229,14 @@ export async function callSummaryModel(system: string, user: string, opts: Summa
     if (promptTokens && promptTokens < (system.length + user.length) / 8) {
       throw new SummaryError('The local model read only part of the transcript (its context window is too small). Raise OLLAMA_CONTEXT_LENGTH, or use OpenAI or Claude.');
     }
+    if (response.choices[0]?.finish_reason === 'length') cutOff();
     return response.choices[0]?.message?.content || '';
   }
   const response = await openaiClient(opts.openaiApiKey).chat.completions.create(
-    { model: opts.model || 'gpt-4o-mini', messages, temperature: 0.2 },
+    { model: opts.model || 'gpt-4o-mini', messages, max_tokens: maxTokens, temperature: 0.2 },
     { signal: abort },
   );
+  if (response.choices[0]?.finish_reason === 'length') cutOff();
   return response.choices[0]?.message?.content || '';
 }
 
@@ -208,7 +256,9 @@ export function summaryErrorMessage(error: unknown, provider: ProviderName = 'un
   return described.kind === 'other' ? 'The summary failed. See the server log.' : described.message;
 }
 
-export async function summariseSermon(parts: TranscriptPart[], opts: SummaryModelOptions, signal?: AbortSignal): Promise<string> {
+export async function summariseSermon(
+  parts: TranscriptPart[], opts: SummaryModelOptions, signal?: AbortSignal, size: SummarySize = DEFAULT_SUMMARY_SIZE,
+): Promise<string> {
   const blocks = paragraphs(parts);
   const numbered = blocks.map((block, i) => `[${i + 1}] ${block}`).join('\n\n');
   const found = parseBoundaries(
@@ -219,7 +269,7 @@ export async function summariseSermon(parts: TranscriptPart[], opts: SummaryMode
   const body = sermon.join('\n\n');
   const header = `Date: ${parts[0].name.slice(0, 10)}${found.bibleText ? `\nPassages: ${found.bibleText}` : ''}`;
   const summary = cleanSummaryReply(
-    await callSummaryModel(SUMMARY_PROMPT, `${header}\n\n<TRANSCRIPT>\n${body}\n</TRANSCRIPT>`, opts, signal),
+    await callSummaryModel(summaryPrompt(size), `${header}\n\n<TRANSCRIPT>\n${body}\n</TRANSCRIPT>`, opts, signal, SIZES[size].maxTokens),
   );
   // Anything the model added about the boundaries is replaced by the section written here.
   const own = summary.split(/\n(?:---\s*\n)?\s*Sermon boundaries/)[0].replace(/\n---\s*$/, '').trim();

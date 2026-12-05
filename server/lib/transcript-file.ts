@@ -9,6 +9,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { DATA_DIR } from './app-root';
+import { DEFAULT_SUMMARY_SIZE, SUMMARY_SIZES, type SummarySize } from '../../shared/summary-size';
 
 const DEFAULT_DIR = path.join(DATA_DIR, 'transcripts');
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -25,17 +26,22 @@ export function isValidSessionId(id: unknown): id is string {
 // --- Reading transcripts back, and their summaries (sermon-summary.ts) -----------------------------
 
 const TRANSCRIPT_NAME = /^\d{4}-\d{2}-\d{2}-[A-Za-z0-9_-]{1,64}\.md$/;
-const SUMMARY_SUFFIX = '-summary.md';
+// Medium keeps the original suffix, so summaries made before there were sizes count as medium.
+const SUMMARY_SUFFIXES: Record<SummarySize, string> = {
+  small: '-summary-small.md',
+  medium: '-summary.md',
+  large: '-summary-large.md',
+};
 const PREVIEW_CHARS = 160;
 
 /** A transcript's file name — never a path, and never a summary. */
 export function isTranscriptName(name: unknown): name is string {
-  return typeof name === 'string' && TRANSCRIPT_NAME.test(name) && !name.endsWith(SUMMARY_SUFFIX);
+  return typeof name === 'string' && TRANSCRIPT_NAME.test(name) && !Object.values(SUMMARY_SUFFIXES).some(suffix => name.endsWith(suffix));
 }
 
-function summaryPath(name: string): string {
+function summaryPath(name: string, size: SummarySize): string {
   if (!isTranscriptName(name)) throw new Error('invalid transcript name');
-  return path.join(transcriptDir(), name.slice(0, -'.md'.length) + SUMMARY_SUFFIX);
+  return path.join(transcriptDir(), name.slice(0, -'.md'.length) + SUMMARY_SUFFIXES[size]);
 }
 
 export interface TranscriptInfo {
@@ -45,7 +51,8 @@ export interface TranscriptInfo {
   modified: string;
   /** The first words after the header. */
   preview: string;
-  hasSummary: boolean;
+  /** The sizes a summary has been saved in. */
+  summaries: SummarySize[];
 }
 
 function preview(markdown: string): string {
@@ -71,7 +78,7 @@ export async function listTranscripts(): Promise<TranscriptInfo[]> {
     const [stat, text] = await Promise.all([fs.stat(file), fs.readFile(file, 'utf8')]);
     return {
       name, size: stat.size, modified: stat.mtime.toISOString(), preview: preview(text),
-      hasSummary: present.has(path.basename(summaryPath(name))),
+      summaries: SUMMARY_SIZES.filter(size => present.has(path.basename(summaryPath(name, size)))),
     };
   }));
 }
@@ -91,8 +98,8 @@ export async function readTranscript(name: string): Promise<string | null> {
   return readOrNull(path.join(transcriptDir(), name));
 }
 
-export async function readSummary(name: string): Promise<{ file: string; summary: string } | null> {
-  const file = summaryPath(name);
+export async function readSummary(name: string, size: SummarySize = DEFAULT_SUMMARY_SIZE): Promise<{ file: string; summary: string } | null> {
+  const file = summaryPath(name, size);
   const summary = await readOrNull(file);
   return summary === null ? null : { file, summary };
 }
@@ -100,8 +107,10 @@ export async function readSummary(name: string): Promise<{ file: string; summary
 export class SummaryExistsError extends Error {}
 
 /** Writes the summary beside transcript `name`; an existing one is only replaced with `overwrite`. */
-export async function saveSummary(name: string, markdown: string, overwrite: boolean): Promise<string> {
-  const file = summaryPath(name);
+export async function saveSummary(
+  name: string, markdown: string, overwrite: boolean, size: SummarySize = DEFAULT_SUMMARY_SIZE,
+): Promise<string> {
+  const file = summaryPath(name, size);
   const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, markdown, 'utf8');
   try {

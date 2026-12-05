@@ -7,7 +7,7 @@
 // answer — that's the whole point of that category), glossary entries whose
 // Engels column lists alternatives via " / " (same reason), and very short
 // terms (<5 chars) — words like "Job", "Gij", "Eer", "Amos" would otherwise
-// fire on nearly every sentence.
+// fire on nearly every sentence. SHORT_TERMS_CHECKED are the exceptions.
 
 import type { GlossaryRow } from './glossary-parse';
 
@@ -23,6 +23,18 @@ export interface GlossaryCheckIndex {
 }
 
 const MIN_TERM_LEN = 5;
+// "Here" is spelled like English "here", so a model may leave it in as an English word.
+const SHORT_TERMS_CHECKED = new Set(['here', 'heer']);
+
+/** "Dames en heren" (heard or rewritten as "here") and "de heer Jansen" are about people, not the Lord. */
+function meansPeople(source: string, at: number, term: string): boolean {
+  if (!SHORT_TERMS_CHECKED.has(term)) return false;
+  const before = source.slice(0, at);
+  if (/\bdames\s+en\s+$/i.test(before)) return true;
+  if (term !== 'heer' || !/\bde\s+$/i.test(before)) return false;
+  const next = /^\s+([A-ZÀ-Þ][A-Za-zÀ-ÿ'-]*)/.exec(source.slice(at + term.length));
+  return next !== null && !/^(Jezus|Jesus|God|Christus|Zebaoth)$/.test(next[1]);
+}
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -36,7 +48,7 @@ export function buildCheckIndex(fixed: GlossaryRow[], contextTerms: ReadonlySet<
     const key = row.nl.toLowerCase();
     if (contextTerms.has(key)) continue; // defensive — should already be excluded upstream
     if (row.en.includes(' / ')) continue; // no single expected answer
-    if (row.nl.length < MIN_TERM_LEN) continue;
+    if (row.nl.length < MIN_TERM_LEN && !SHORT_TERMS_CHECKED.has(key)) continue;
     const expected = (row.en.includes('(') ? row.en.slice(0, row.en.indexOf('(')) : row.en).trim();
     if (!expected) continue;
     expectedByTerm.set(key, expected);
@@ -75,7 +87,7 @@ export function checkGlossaryAdherence(
   let m: RegExpExecArray | null;
   while ((m = index.pattern.exec(normalizedSource)) !== null) {
     const key = m[1].toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key) || meansPeople(normalizedSource, m.index, key)) continue;
     seen.add(key);
 
     const expected = index.expectedByTerm.get(key);
