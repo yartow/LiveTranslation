@@ -20,6 +20,7 @@ import GlossaryPanel from '../GlossaryPanel';
 import { ModeBadge, Note, PageHeader, RadioOption, SettingItem, Warning } from '../primitives';
 import { getItem } from '../settings-index';
 import type { SettingsPageProps } from './types';
+import { probeServer, requestProblem, restartProblem, stopProblem, type ServerProblem, type ServerState } from '@/lib/server-control';
 
 // ── API keys ──
 
@@ -475,8 +476,6 @@ export function DebugPage({ settings, onUpdate }: SettingsPageProps) {
 
 type RestartPhase = 'idle' | 'confirm' | 'restarting' | 'confirm-stop' | 'stopping' | 'stopped' | 'failed';
 
-const serverAlive = () => fetch('/api/asr-debug/status', { cache: 'no-store' }).then(r => r.ok, () => false);
-
 async function postServerCommand(path: '/api/restart' | '/api/stop', name: string): Promise<void> {
   const res = await fetch(path, { method: 'POST', headers: { 'X-CTT-Restart': '1' } });
   if (!res.ok) {
@@ -485,56 +484,81 @@ async function postServerCommand(path: '/api/restart' | '/api/stop', name: strin
   }
 }
 
-async function waitForStop(): Promise<boolean> {
-  for (let i = 0; i < 20; i++) {
+/** 'down' as soon as nothing listens any more; otherwise what it was still doing after about 20 s. */
+async function waitForStop(): Promise<ServerState> {
+  const started = Date.now();
+  let state: ServerState = 'up';
+  while (Date.now() - started < 20_000) {
     await new Promise(r => setTimeout(r, 500));
-    if (!(await serverAlive())) return true;
+    state = await probeServer();
+    if (state === 'down') break;
   }
-  return false;
+  return state;
 }
 
 // Waits for the old server to go away and the new one to answer, then reloads this page onto the new
 // build. A rebuild can take half a minute, so it gives up only after 90 s.
-async function waitForRestart(): Promise<boolean> {
+async function waitForRestart(): Promise<{ back: boolean; state: ServerState }> {
   const started = Date.now();
   let wentDown = false;
+  let state: ServerState = 'up';
   while (Date.now() - started < 90_000) {
     await new Promise(r => setTimeout(r, 500));
-    const up = await serverAlive();
-    if (!up) wentDown = true;
-    else if (wentDown || Date.now() - started > 4_000) return true;
+    state = await probeServer();
+    if (state !== 'up') wentDown = true;
+    else if (wentDown || Date.now() - started > 4_000) return { back: true, state };
   }
-  return false;
+  return { back: false, state };
 }
+
+const serverPort = () => window.location.port || '80';
+const reasonOf = (err: unknown) => (err instanceof Error ? err.message : 'unknown error');
 
 export function ServerPage({ isRecording }: SettingsPageProps) {
   const [phase, setPhase] = useState<RestartPhase>('idle');
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState<ServerProblem | null>(null);
+
+  const fail = (found: ServerProblem) => {
+    setProblem(found);
+    setPhase('failed');
+  };
 
   const restart = async () => {
     setPhase('restarting');
-    setError('');
+    setProblem(null);
     try {
       await postServerCommand('/api/restart', 'Restart');
-      if (await waitForRestart()) { window.location.reload(); return; }
-      throw new Error('The server did not come back within 90 seconds. See data/launcher.log.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Restart failed');
-      setPhase('failed');
+      fail(requestProblem('Restart', reasonOf(err)));
+      return;
     }
+    const { back, state } = await waitForRestart();
+    if (back) window.location.reload();
+    else fail(restartProblem(state, serverPort()));
   };
 
   const stop = async () => {
     setPhase('stopping');
-    setError('');
+    setProblem(null);
     try {
       await postServerCommand('/api/stop', 'Stop');
-      if (!(await waitForStop())) throw new Error('The server is still answering. See data/launcher.log.');
-      setPhase('stopped');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Stop failed');
-      setPhase('failed');
+      // Already gone counts as stopped.
+      if (await probeServer() === 'down') setPhase('stopped');
+      else fail(requestProblem('Stop', reasonOf(err)));
+      return;
     }
+    const state = await waitForStop();
+    if (state === 'down') setPhase('stopped');
+    else fail(stopProblem(state, serverPort()));
+  };
+
+  const checkAgain = async () => {
+    const state = await probeServer();
+    if (state === 'down') {
+      setProblem(null);
+      setPhase('stopped');
+    } else fail(stopProblem(state, serverPort()));
   };
 
   const busy = phase === 'restarting' || phase === 'stopping' || phase === 'stopped';
@@ -583,7 +607,16 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
       {phase === 'stopped' && <Note>The server has stopped. Close this tab; click the CTT.AY icon to start again.</Note>}
       {phase === 'confirm' && <Note>The page reloads when the server is back (a few seconds, up to half a minute after an update). Rows on screen are autosaved; you will be offered Restore.</Note>}
       {phase === 'restarting' && <Note>Waiting for the server to come back…</Note>}
-      {phase === 'failed' && <Warning>{error}</Warning>}
+      {phase === 'failed' && problem && (
+        <div className="text-xs text-amber-600 dark:text-amber-400" role="alert">
+          <p className="font-medium">{problem.what}</p>
+          <p className="mt-1">What to do:</p>
+          <ol className="list-decimal pl-5 select-text break-words">
+            {problem.steps.map(step => <li key={step}>{step}</li>)}
+          </ol>
+          <Button variant="outline" size="sm" className="mt-2" onClick={checkAgain}>Check again</Button>
+        </div>
+      )}
     </div>
   );
 }
