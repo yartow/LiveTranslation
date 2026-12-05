@@ -125,7 +125,7 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
   const t = stats?.totals;
   const tags = (kind: string) => (stats?.tags ?? []).filter(x => x.kind === kind).map(x => x.value);
   // The page knows the recording time better than the database (which only has it after an analysis).
-  const recording = isOwn && recordingSeconds > 0 ? recordingSeconds : service?.recordingSeconds ?? null;
+  const recording = Math.max(isOwn ? recordingSeconds : 0, service?.recordingSeconds ?? 0) || null;
   const analysed = !!service?.analysedAt;
   const preacher = service?.preacher ? `${service.preacher}${service.preacherSource === 'guessed' ? ' (guessed from the transcript)' : ''}` : '–';
 

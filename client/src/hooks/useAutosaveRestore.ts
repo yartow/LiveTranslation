@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { restoredState, mergeRestored, type SegmentAction, type SegmentStoreState } from '@/lib/sermon/segment-store';
+import { restoredState, restoreSessionId, mergeRestored, type SegmentAction, type SegmentStoreState } from '@/lib/sermon/segment-store';
 import { saveAutosave, loadAutosave, clearAutosave, type AutosaveRecord } from '@/lib/session-db';
 import { useToast } from '@/hooks/use-toast';
 
@@ -52,7 +52,9 @@ export function useAutosaveRestore(
   }, [settleOffer]);
   const handleRestore = useCallback(() => {
     const current = stateRef.current;
-    const restored = restoredState(restoreOffer?.state, current.sessionId);
+    const restored = restoredState(restoreOffer?.state, restoreOffer
+      ? restoreSessionId(restoreOffer.state, new Date(restoreOffer.savedAt).getTime(), current, Date.now())
+      : current.sessionId);
     setRestoreOffer(null);
     settleOffer();
     if (!restored || restored.ids.length === 0) {

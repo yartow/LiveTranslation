@@ -42,7 +42,7 @@ export default function ServiceRecordDetails({ id, stats, onError }: { id: strin
         <div>
           <p className="font-medium">Reliability</p>
           <Line label="Transcription delay" value={`typical ${secs(r.typicalDelayMs)}, worst ${secs(r.worstDelayMs)}`} />
-          <Line label="Failed translation calls" value={`${r.translationFailures} of ${r.translations}${r.rateLimited ? ` (${r.rateLimited} rate limited)` : ''}`} />
+          <Line label="Failed translation" value={`${r.translationFailures} of ${r.translations} calls, ${r.failedRows ?? 0} single rows${r.rateLimited ? ` (${r.rateLimited} rate limited)` : ''}`} />
           <Line label="Reconnects" value={String(r.reconnects)} />
           <Line label="Microphone failovers" value={String(r.micFailovers)} />
         </div>

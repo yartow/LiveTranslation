@@ -53,7 +53,7 @@ export class PipelineStats {
   private errors: Array<{ at: number; rateLimited: boolean }> = [];
   // Whole-page totals for the service record (the fields above only hold the recent past).
   private allDelays: number[] = [];
-  private totals = { translations: 0, translationFailures: 0, rateLimited: 0, micFailovers: 0 };
+  private totals = { translations: 0, translationFailures: 0, failedRows: 0, rateLimited: 0, micFailovers: 0 };
 
   /** A chunk was handed to the server. */
   chunkSent(chunkIndex: number, now: number): void {
@@ -79,9 +79,20 @@ export class PipelineStats {
     if (this.translateMs.length > SAMPLES) this.translateMs.shift();
   }
 
+  /** One row of a call that otherwise worked (the call itself is counted by translateOk). */
+  rowError(rateLimited: boolean, now: number): void {
+    this.totals.failedRows++;
+    this.recentError(rateLimited, now);
+  }
+
+  /** A whole call failed. */
   translateError(rateLimited: boolean, now: number): void {
     this.totals.translations++;
     this.totals.translationFailures++;
+    this.recentError(rateLimited, now);
+  }
+
+  private recentError(rateLimited: boolean, now: number): void {
     if (rateLimited) this.totals.rateLimited++;
     this.errors.push({ at: now, rateLimited });
   }

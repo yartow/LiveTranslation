@@ -118,8 +118,19 @@ export type SegmentAction =
  * Turns a saved store (IndexedDB autosave, see session-db.ts) back into a usable one for a new page
  * load, or null if it isn't a store at all. In-flight work does not survive a reload: TRANSLATING and
  * PROVISIONAL rows become PENDING (they get translated again), the active Bible reading is dropped,
- * and the new page's `sessionId` is kept so ids made from now on never repeat the old page's.
+ * and the given `sessionId` is used (see restoreSessionId).
  */
+/**
+ * Which session a restore continues. A recent autosave restored onto an empty grid is the same service, so it keeps
+ * its id: one service record and one transcript file. Row ids stay unique because `nextSeq` is restored too. An
+ * older one, or one restored under new rows (possibly recording already), stays under the new page's id.
+ */
+export function restoreSessionId(saved: unknown, savedAt: number, current: SegmentStoreState, now: number): string {
+  const old = (saved as Partial<SegmentStoreState> | null)?.sessionId;
+  const recent = now - savedAt < 6 * 60 * 60_000;
+  return typeof old === 'string' && old && recent && current.ids.length === 0 ? old : current.sessionId;
+}
+
 export function restoredState(saved: unknown, sessionId: string): SegmentStoreState | null {
   const s = saved as Partial<SegmentStoreState> | null;
   if (!s || !Array.isArray(s.ids) || !s.byId || typeof s.byId !== 'object') return null;
