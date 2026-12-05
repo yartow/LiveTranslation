@@ -68,3 +68,26 @@ describe('stats database', () => {
     }
   });
 });
+
+describe('measured record and deleting', () => {
+  it('stores the measured fields, songs and note, and lists them', () => {
+    db.ensureService('svc', '2026-12-06');
+    db.updateService('svc', { note: 'mic too soft', correction: { nlRows: 10, nlEdited: 2, enRows: 9, enEdited: 1 } });
+    db.replaceSongs('svc', [{ songId: '1', title: 'O sacred Head' }]);
+    db.saveUsage('svc', [usage()]);
+    expect(db.getService('svc')?.correction?.nlEdited).toBe(2);
+    expect(db.getStats('svc').songs).toEqual([{ songId: '1', title: 'O sacred Head' }]);
+    expect(db.listServices()).toMatchObject([{ id: 'svc', note: 'mic too soft', costUsd: 0.001 }]);
+  });
+
+  it('deletes everything and does not let a later write bring it back', () => {
+    db.saveUsage('svc', [usage()]);
+    db.replaceSongs('svc', [{ songId: '1', title: 'x' }]);
+    db.deleteService('svc');
+    db.saveUsage('svc', [usage()]);
+    db.updateService('svc', { title: 'again' });
+    db.replaceSongs('svc', [{ songId: '2', title: 'y' }]);
+    expect(db.listServices()).toEqual([]);
+    expect(db.getStats('svc')).toMatchObject({ service: null, usage: [], songs: [] });
+  });
+});

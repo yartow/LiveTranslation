@@ -41,6 +41,7 @@ import { stepTextSize, toggleColumn } from '@/lib/sermon/layout';
 import { useEditSuggestions } from '@/hooks/useEditSuggestions';
 import { useTranscriptSave } from '@/hooks/useTranscriptSave';
 import { useLyricsInsert } from '@/hooks/useLyricsInsert';
+import { useServiceRecord } from '@/hooks/useServiceRecord';
 import { LevelStore } from '@/lib/sermon/audio-level';
 import { PipelineStats } from '@/lib/sermon/pipeline-stats';
 import { ConfidenceStore } from '@/lib/sermon/confidence-store';
@@ -222,6 +223,24 @@ export default function SermonMode() {
   // The English as markdown on this machine (data/transcripts/), saved on Stop — see useTranscriptSave.ts.
   const { saveNow: saveTranscriptMarkdown, saveForSummary } = useTranscriptSave({
     state, stateRef, isRecording, serviceContext: settings.sermonServiceContext, toast, savedRecordingRef: archive.savedDirRef,
+  });
+  // The service's measured record (Actions → Stats). The mic's label is cleared on Stop, so the last one is kept.
+  const lastMicRef = useRef('');
+  if (mic.activeLabel) lastMicRef.current = mic.activeLabel;
+  useEffect(() => { if (micAlert) pipelineStats.micFailover(); }, [micAlert, pipelineStats]);
+  const providerModel = (p: 'openai' | 'claude' | 'ollama') =>
+    p === 'openai' ? `openai ${settings.sermonModel}` : p === 'ollama' ? `ollama ${settings.ollamaModel}` : 'claude';
+  useServiceRecord({
+    state, stateRef, isRecording, getActivity, pipelineStats, serviceContext: settings.sermonServiceContext,
+    settingsUsed: {
+      speechEngine: settings.transcriptionProvider === 'mlx' ? 'mlx' : 'openai',
+      speechCorrection: settings.sermonAsrCorrection ? settings.sermonCorrectionProvider : 'off',
+      translator: providerModel(settings.sermonTranslationProvider),
+      glossary: settings.sermonGlossaryEnabled ? settings.sermonGlossaryCsv : 'off',
+      microphone: lastMicRef.current,
+      gain: gainInUse,
+      blockSeconds: settings.sermonMaxLatencySecs,
+    },
   });
   // "Summary": the sermon in a saved transcript — see SummaryDialog.tsx.
   const [summaryOpen, setSummaryOpen] = useState(false);

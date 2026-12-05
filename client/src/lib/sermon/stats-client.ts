@@ -4,6 +4,7 @@
 import type { SegmentStoreState } from './segment-store';
 import type { ActiveInterval } from './activity';
 import { parsePassages, type ServiceContext } from './service-context';
+import type { CorrectionEffort, Reliability, SettingsUsed, SongSung } from '../../../../shared/service-record';
 
 export interface UsageRowDto {
   provider: 'openai' | 'anthropic' | 'ollama';
@@ -29,6 +30,23 @@ export interface ServiceRecordDto {
   mainTheme: string;
   summaryText: string;
   analysedAt: string | null;
+  serviceDate: string | null;
+  note: string;
+  correction: CorrectionEffort | null;
+  settings: SettingsUsed | null;
+  reliability: Reliability | null;
+}
+
+export interface ServiceSummaryDto {
+  id: string;
+  serviceDate: string | null;
+  createdAt: string;
+  title: string;
+  preacher: string;
+  mainTheme: string;
+  note: string;
+  recordingSeconds: number | null;
+  costUsd: number;
 }
 
 export interface ServiceStatsDto {
@@ -38,6 +56,7 @@ export interface ServiceStatsDto {
   totals: { openaiUsd: number | null; anthropicUsd: number | null; ollamaCalls: number; openaiTokens: number; anthropicTokens: number; incomplete: boolean };
   tags: Array<{ kind: 'theme' | 'topic' | 'motif' | 'bible_book'; value: string; weight: number }>;
   passages: Array<{ source: 'planned' | 'main' | 'quoted'; bookNumber: number; book: string; chapter: number; verseStart: number | null; verseEnd: number | null; label: string }>;
+  songs: SongSung[];
   pricesAsOf: string;
 }
 
@@ -59,6 +78,20 @@ async function json<T>(res: Response): Promise<T> {
 
 export async function fetchStats(sessionId: string, signal?: AbortSignal): Promise<ServiceStatsDto> {
   return json<ServiceStatsDto>(await fetch(`/api/sermon/stats?session=${encodeURIComponent(sessionId)}`, { cache: 'no-store', signal }));
+}
+
+export async function fetchServices(): Promise<ServiceSummaryDto[]> {
+  return (await json<{ services: ServiceSummaryDto[] }>(await fetch('/api/sermon/services', { cache: 'no-store' }))).services;
+}
+
+export async function deleteServiceRecord(id: string): Promise<void> {
+  await json(await fetch(`/api/sermon/services/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+}
+
+export async function saveServiceNote(id: string, note: string): Promise<void> {
+  await json(await fetch(`/api/sermon/services/${encodeURIComponent(id)}/note`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+  }));
 }
 
 export interface AnalysisRequest {

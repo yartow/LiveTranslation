@@ -14,6 +14,7 @@ import { mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { DATA_DIR } from './app-root';
 import type { UsageRow } from './usage-meter';
+import type { CorrectionEffort, Reliability, SettingsUsed, SongSung } from '../../shared/service-record';
 
 // The few parts of node:sqlite's DatabaseSync this file uses (the installed @types/node predates the module).
 interface Statement { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[] }
@@ -51,6 +52,24 @@ export interface ServiceRecord {
   analysedAt: string | null;
   analysisProvider: string;
   analysisModel: string;
+  /** The operator's one-line remark. */
+  note: string;
+  correction: CorrectionEffort | null;
+  settings: SettingsUsed | null;
+  reliability: Reliability | null;
+}
+
+/** One line of the list of records. */
+export interface ServiceSummary {
+  id: string;
+  serviceDate: string | null;
+  createdAt: string;
+  title: string;
+  preacher: string;
+  mainTheme: string;
+  note: string;
+  recordingSeconds: number | null;
+  costUsd: number;
 }
 
 export interface ServiceTag {
@@ -80,6 +99,7 @@ export interface ServiceStats {
   usage: UsageRow[];
   tags: ServiceTag[];
   passages: ServicePassage[];
+  songs: SongSung[];
 }
 
 const MIGRATIONS: string[] = [
@@ -146,7 +166,24 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX service_passages_by_service ON service_passages (service_id);
    CREATE INDEX service_passages_by_place ON service_passages (book_number, chapter);`,
+  // 3: what is measured on Stop, songs sung, the operator's note, and which records the operator deleted
+  // (so the cost meter or a page still open cannot write them back).
+  `ALTER TABLE services ADD COLUMN note TEXT NOT NULL DEFAULT '';
+   ALTER TABLE services ADD COLUMN correction_json TEXT NOT NULL DEFAULT '';
+   ALTER TABLE services ADD COLUMN settings_json TEXT NOT NULL DEFAULT '';
+   ALTER TABLE services ADD COLUMN reliability_json TEXT NOT NULL DEFAULT '';
+   CREATE TABLE service_songs (
+     service_id TEXT NOT NULL,
+     song_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     PRIMARY KEY (service_id, song_id)
+   );
+   CREATE TABLE deleted_services (id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL);`,
 ];
+
+const parsed = <T>(v: unknown): T | null => {
+  try { return v ? JSON.parse(String(v)) as T : null; } catch { return null; }
+};
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -187,6 +224,7 @@ export class StatsDb {
 
   /** Creates the service row when missing (usage can arrive before anything else is known). */
   ensureService(id: string, serviceDate?: string): void {
+    if (this.isDeleted(id)) return;
     const now = nowIso();
     this.db.prepare(
       `INSERT INTO services (id, created_at, updated_at, service_date) VALUES (?, ?, ?, ?)
@@ -203,7 +241,8 @@ export class StatsDb {
       sermonWordsNl: 'sermon_words_nl', sermonWordsEn: 'sermon_words_en', sermonRowFirst: 'sermon_row_first',
       sermonRowLast: 'sermon_row_last', rowCount: 'row_count', boundaryConfidence: 'boundary_confidence',
       mainTheme: 'main_theme', summaryText: 'summary_text', analysedAt: 'analysed_at',
-      analysisProvider: 'analysis_provider', analysisModel: 'analysis_model',
+      analysisProvider: 'analysis_provider', analysisModel: 'analysis_model', note: 'note',
+      correction: 'correction_json', settings: 'settings_json', reliability: 'reliability_json',
     };
     const sets: string[] = ['updated_at = ?'];
     const values: Array<string | number | null> = [nowIso()];
@@ -211,13 +250,14 @@ export class StatsDb {
       const value = (patch as Record<string, unknown>)[key];
       if (value === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(value as string | number | null);
+      values.push(column.endsWith('_json') ? JSON.stringify(value) : value as string | number | null);
     }
     this.db.prepare(`UPDATE services SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
   }
 
   /** Replaces every tag of the service (a re-run analysis must not add to the previous one). */
   replaceTags(serviceId: string, tags: ServiceTag[]): void {
+    if (this.isDeleted(serviceId)) return;
     this.transaction(() => {
       this.db.prepare('DELETE FROM service_tags WHERE service_id = ?').run(serviceId);
       const insert = this.db.prepare('INSERT INTO service_tags (service_id, kind, value, weight) VALUES (?, ?, ?, ?)');
@@ -227,6 +267,7 @@ export class StatsDb {
 
   /** Replaces every passage of the service (a re-run analysis must not add to the previous one). */
   replacePassages(serviceId: string, passages: ServicePassage[]): void {
+    if (this.isDeleted(serviceId)) return;
     this.transaction(() => {
       this.db.prepare('DELETE FROM service_passages WHERE service_id = ?').run(serviceId);
       const insert = this.db.prepare('INSERT INTO service_passages (service_id, source, book_number, book, chapter, verse_start, verse_end, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -244,7 +285,7 @@ export class StatsDb {
 
   /** Stores absolute usage totals (cumulative since the server started): repeating a flush changes nothing. */
   saveUsage(serviceId: string, rows: UsageRow[]): void {
-    if (rows.length === 0) return;
+    if (rows.length === 0 || this.isDeleted(serviceId)) return;
     this.ensureService(serviceId);
     const now = nowIso();
     const upsert = this.db.prepare(
@@ -280,6 +321,8 @@ export class StatsDb {
       rowCount: (r.row_count as number | null) ?? null,
       boundaryConfidence: String(r.boundary_confidence), mainTheme: String(r.main_theme), summaryText: String(r.summary_text),
       analysedAt: (r.analysed_at as string | null) ?? null, analysisProvider: String(r.analysis_provider), analysisModel: String(r.analysis_model),
+      note: String(r.note), correction: parsed<CorrectionEffort>(r.correction_json),
+      settings: parsed<SettingsUsed>(r.settings_json), reliability: parsed<Reliability>(r.reliability_json),
     };
   }
 
@@ -300,7 +343,53 @@ export class StatsDb {
   }
 
   getStats(serviceId: string): ServiceStats {
-    return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId), passages: this.getPassages(serviceId) };
+    return { service: this.getService(serviceId), usage: this.getUsage(serviceId), tags: this.getTags(serviceId), passages: this.getPassages(serviceId), songs: this.getSongs(serviceId) };
+  }
+
+  replaceSongs(serviceId: string, songs: SongSung[]): void {
+    if (this.isDeleted(serviceId)) return;
+    this.transaction(() => {
+      this.db.prepare('DELETE FROM service_songs WHERE service_id = ?').run(serviceId);
+      const insert = this.db.prepare('INSERT OR IGNORE INTO service_songs (service_id, song_id, title) VALUES (?, ?, ?)');
+      for (const s of songs) insert.run(serviceId, s.songId, s.title);
+    });
+  }
+
+  getSongs(serviceId: string): SongSung[] {
+    return (this.db.prepare('SELECT song_id, title FROM service_songs WHERE service_id = ? ORDER BY rowid').all(serviceId) as Array<Record<string, unknown>>)
+      .map(r => ({ songId: String(r.song_id), title: String(r.title) }));
+  }
+
+  /** Newest first. */
+  listServices(): ServiceSummary[] {
+    return (this.db.prepare(
+      `SELECT s.*, (SELECT COALESCE(SUM(cost_usd), 0) FROM service_usage u WHERE u.service_id = s.id) AS cost
+       FROM services s ORDER BY s.service_date DESC, s.created_at DESC`,
+    ).all() as Array<Record<string, unknown>>).map(r => ({
+      id: String(r.id), serviceDate: (r.service_date as string | null) ?? null, createdAt: String(r.created_at),
+      title: String(r.title), preacher: String(r.preacher), mainTheme: String(r.main_theme), note: String(r.note),
+      recordingSeconds: (r.recording_seconds as number | null) ?? null, costUsd: Number(r.cost),
+    }));
+  }
+
+  /** Removes everything stored about a service, for good: later writes for this id are ignored. */
+  deleteService(id: string): void {
+    this.transaction(() => {
+      for (const table of ['service_usage', 'service_tags', 'service_passages', 'service_songs']) {
+        this.db.prepare(`DELETE FROM ${table} WHERE service_id = ?`).run(id);
+      }
+      this.db.prepare('DELETE FROM services WHERE id = ?').run(id);
+      this.db.prepare('INSERT OR REPLACE INTO deleted_services (id, deleted_at) VALUES (?, ?)').run(id, nowIso());
+    });
+  }
+
+  isDeleted(id: string): boolean {
+    return this.db.prepare('SELECT 1 FROM deleted_services WHERE id = ?').get(id) !== undefined;
+  }
+
+  /** The operator asked for this record again ("Analyse service", saving a note). */
+  undelete(id: string): void {
+    this.db.prepare('DELETE FROM deleted_services WHERE id = ?').run(id);
   }
 
   close(): void { this.db.close(); }
