@@ -18,6 +18,8 @@ export async function postAnthropicMessage(
   body: Record<string, unknown>,
   apiKey: string,
   signal: AbortSignal,
+  /** Called when the reply was cut off at max_tokens. */
+  onTruncated?: () => void,
 ): Promise<string> {
   const effectiveKey = apiKey || process.env.ANTHROPIC_API_KEY || '';
   if (!effectiveKey) {
@@ -40,8 +42,9 @@ export async function postAnthropicMessage(
     throw Object.assign(new Error(`Anthropic API error ${response.status}: ${text}`), { status: response.status });
   }
 
-  const data = await response.json() as { content?: Array<{ text?: string }>; model?: string; usage?: unknown };
+  const data = await response.json() as { content?: Array<{ text?: string }>; model?: string; usage?: unknown; stop_reason?: string };
   recordAnthropicUsage(data.model || ANTHROPIC_MODEL, data.usage);
+  if (data.stop_reason === 'max_tokens') onTruncated?.();
   return data.content?.[0]?.text ?? '';
 }
 

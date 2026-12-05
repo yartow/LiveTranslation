@@ -67,8 +67,8 @@ describe('sermon summary API', () => {
     const res = await request(server).get('/api/sermon/transcripts');
     expect(res.status).toBe(200);
     expect(res.body.transcripts.map((t: { name: string }) => t.name)).toEqual([NAME, '2026-11-22-saaa.md']);
-    expect(res.body.transcripts[0].hasSummary).toBe(false);
-    expect(res.body.transcripts[1]).toMatchObject({ hasSummary: true, preview: 'Older text' });
+    expect(res.body.transcripts[0].summaries).toEqual([]);
+    expect(res.body.transcripts[1]).toMatchObject({ summaries: ['medium'], preview: 'Older text' });
   });
 
   it('finds the sermon first, summarises only that, and saves it beside the transcript', async () => {

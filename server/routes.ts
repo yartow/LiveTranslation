@@ -25,6 +25,7 @@ import { statsFor, saveAnalysis, startUsageFlush } from './lib/stats-service';
 import { getStatsDb } from './lib/stats-db';
 import { analyseService } from './lib/sermon-analysis';
 import { parseAnalysisRequest } from './lib/analysis-request';
+import { DEFAULT_SUMMARY_SIZE, isSummarySize } from '../shared/summary-size';
 import { summariseSermon, summaryErrorMessage, MAX_TRANSCRIPT_CHARS } from './lib/sermon-summary';
 import { fetchSongLyrics, AllSongsError } from './lib/allsongs';
 import { applyLearnedCorrections } from './lib/asr-corrections';
@@ -477,7 +478,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Operator-only: the saved transcripts, and a sermon summary of one (or of a service split over a few),
-  // written beside the first as <name>-summary.md — sermon mode's "Summary" button, see
+  // written beside the first as <name>-summary[-small|-large].md — sermon mode's "Summary" button, see
   // server/lib/sermon-summary.ts. The client names files, never paths.
   app.get('/api/sermon/transcripts', rateLimiter, async (req, res) => {
     if (!isOperatorRequest(req.socket.remoteAddress)) {
@@ -550,8 +551,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     const name = req.query.file;
     if (!isTranscriptName(name)) return res.status(400).json({ error: 'invalid file' });
+    const size = req.query.size ?? DEFAULT_SUMMARY_SIZE;
+    if (!isSummarySize(size)) return res.status(400).json({ error: 'invalid size' });
     try {
-      const found = await readSummary(name);
+      const found = await readSummary(name, size);
       if (!found) return res.status(404).json({ error: 'No summary yet' });
       res.json(found);
     } catch (err) {
@@ -572,6 +575,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).json({ error: 'Invalid translationProvider — must be openai, claude, or ollama' });
     }
     if (isBadOllamaBaseUrl(ollamaBaseUrl)) return res.status(400).json({ error: 'Invalid ollamaBaseUrl' });
+    const size = req.body.size ?? DEFAULT_SUMMARY_SIZE;
+    if (!isSummarySize(size)) return res.status(400).json({ error: 'Invalid size — must be small, medium, or large' });
 
     // On `res`, not `req` — see /api/sermon/translate.
     const controller = new AbortController();
@@ -580,7 +585,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const names = Array.from(new Set<string>(files)).sort(); // time order
     try {
       // Asked before the model call, so an existing summary costs nothing.
-      if (overwrite !== true && await readSummary(names[0])) {
+      if (overwrite !== true && await readSummary(names[0], size)) {
         return res.status(409).json({ error: 'A summary already exists' });
       }
       const parts: Array<{ name: string; text: string }> = [];
@@ -599,9 +604,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         anthropicApiKey: anthropicApiKey || undefined,
         ollamaBaseUrl: ollamaBaseUrl || undefined,
         ollamaModel: ollamaModel || undefined,
-      }, controller.signal));
+      }, controller.signal, size));
       if (controller.signal.aborted) return; // cancelled: write nothing
-      const file = await saveSummary(names[0], summary, overwrite === true);
+      const file = await saveSummary(names[0], summary, overwrite === true, size);
       res.json({ file, summary });
     } catch (err) {
       if (controller.signal.aborted) return;

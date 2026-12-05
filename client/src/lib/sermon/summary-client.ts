@@ -1,12 +1,14 @@
 // Client side of sermon mode's "Summary" button (SummaryDialog.tsx): the /api/sermon/transcripts and
 // /api/sermon/summary calls, and the boundary sentences picked out of a summary.
 
+import type { SummarySize } from '../../../../shared/summary-size';
+
 export interface TranscriptInfo {
   name: string;
   size: number;
   modified: string;
   preview: string;
-  hasSummary: boolean;
+  summaries: SummarySize[];
 }
 
 export interface SavedSummary {
@@ -35,17 +37,17 @@ export async function fetchTranscripts(): Promise<TranscriptInfo[]> {
   return (await json<{ transcripts: TranscriptInfo[] }>(await fetch('/api/sermon/transcripts', { cache: 'no-store' }))).transcripts;
 }
 
-export async function fetchSummary(file: string): Promise<SavedSummary> {
-  return json<SavedSummary>(await fetch(`/api/sermon/summary?file=${encodeURIComponent(file)}`, { cache: 'no-store' }));
+export async function fetchSummary(file: string, size: SummarySize): Promise<SavedSummary> {
+  return json<SavedSummary>(await fetch(`/api/sermon/summary?file=${encodeURIComponent(file)}&size=${size}`, { cache: 'no-store' }));
 }
 
 export async function requestSummary(
-  files: string[], overwrite: boolean, settings: SummaryModelSettings, signal: AbortSignal,
+  files: string[], size: SummarySize, overwrite: boolean, settings: SummaryModelSettings, signal: AbortSignal,
 ): Promise<SavedSummary> {
   return json<SavedSummary>(await fetch('/api/sermon/summary', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files, overwrite, ...settings }),
+    body: JSON.stringify({ files, size, overwrite, ...settings }),
     signal,
   }));
 }

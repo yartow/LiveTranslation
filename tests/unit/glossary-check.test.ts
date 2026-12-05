@@ -35,6 +35,27 @@ describe('buildCheckIndex', () => {
   });
 });
 
+describe('"here" is checked although it is short', () => {
+  const index = buildCheckIndex([row('here', 'Lord'), row('Job', 'Job')], new Set());
+
+  it('warns when the Dutch word is left in as English "here"', () => {
+    expect(checkGlossaryAdherence('en tegelijkertijd here willen we het doen', 'and at the same time, here we want to do it', index))
+      .toEqual([{ term: 'here', expected: 'Lord' }]);
+  });
+
+  it('leaves people alone, but not "de Heer Jezus"', () => {
+    const people = buildCheckIndex([row('here', 'Lord'), row('heer', 'Lord')], new Set());
+    expect(checkGlossaryAdherence('Dames en here, welkom', 'Ladies and gentlemen, welcome', people)).toEqual([]);
+    expect(checkGlossaryAdherence('De heer Jansen is ziek', 'Mr Jansen is ill', people)).toEqual([]);
+    expect(checkGlossaryAdherence('De Heer Jezus leeft', 'Jesus lives', people)).toHaveLength(1);
+  });
+
+  it('is satisfied by "Lord", and still skips other short terms', () => {
+    expect(checkGlossaryAdherence('Here, we danken u', 'Lord, we thank You', index)).toEqual([]);
+    expect(index.expectedByTerm.has('job')).toBe(false);
+  });
+});
+
 describe('checkGlossaryAdherence', () => {
   const index = buildCheckIndex([row('Heiland', 'Savior'), row('Verlosser', 'Redeemer')], new Set());
 
