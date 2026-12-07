@@ -646,6 +646,9 @@ The same pattern must be followed in `server/lib/openai.ts` if glossary is added
 - Loading never throws: a missing, corrupt, or disabled glossary degrades to the free-text `theologicalGlossary` fallback (or no glossary at all) rather than failing the app or a translate call — see `server/lib/sermon-prompt.ts`'s `getFileGlossaryContext()`.
 - **The app now also *writes* into `GLOSSARY_DIR`** (sermon mode's "Add to glossary"): `server/lib/glossary-file.ts`'s `appendCsvRow` is the only write path — append-only, filename through the same sandbox (`resolveGlossaryPath`), refuses to grow a file past the 512 KB read cap, fields sanitised (`sanitizeGlossaryField`, one line, length-capped, rows the loader would drop as injection are rejected up front). `POST /api/sermon/glossary/add` is **loopback-only** (`isOperatorRequest` in `server/lib/loopback.ts`, open to the LAN only with `ALLOW_REMOTE_OPERATOR=true`) so a phone on the LAN cannot edit the glossary. The second file it creates, `asr-corrections.csv` (`Gehoord,Nederlands`), is data, not prompt text — it is applied as plain string replacement and only its *correct* terms reach a prompt (via the sanitised glossary fence).
 
+### Requests from other websites
+Any page open in the operator's browser reaches the server from loopback, so `isOperatorRequest` alone does not stop it. `server/lib/same-origin.ts` (wired first in `server/index.ts`) refuses every non-GET request and every `/ws/*` upgrade whose `Origin` is not this server's own `Host`; requests without `Origin` (curl, scripts) pass. So a GET must never change anything.
+
 ### API keys
 Client API keys are passed through to the respective provider per request. They are never stored server-side. `sessionStorage` clears them on tab close.
 

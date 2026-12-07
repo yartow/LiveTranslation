@@ -7,6 +7,7 @@ import { setupChunkTranscriptionWebSocket } from './lib/chunk-transcription';
 import { setupListenerWebSockets } from './lib/listener-hub';
 import { initGlossary } from './lib/glossary-store';
 import { isLoopbackAddress } from './lib/loopback';
+import { isForeignOrigin, refuseForeignChanges } from './lib/same-origin';
 
 if (!process.env.OPENAI_API_KEY) {
   console.warn("Warning: OPENAI_API_KEY is not set — translation will fail");
@@ -19,6 +20,9 @@ declare module 'http' {
     rawBody: unknown
   }
 }
+// First, before any body is read: no other website may change anything (see same-origin.ts).
+app.use(refuseForeignChanges);
+
 // 10 MB: sermon cells have no length limit, and a Refresh sends up to 100 of them (the default 100 kb would reject long ones).
 app.use(express.json({
   limit: '10mb',
@@ -109,6 +113,11 @@ try { initGlossary(); } catch (e) {
 
   server.on('upgrade', (req, socket, head) => {
     const pathname = req.url?.split('?')[0];
+    // Ours only: Vite checks its own HMR socket.
+    if (pathname?.startsWith('/ws/') && isForeignOrigin(req.headers)) {
+      socket.destroy();
+      return;
+    }
     if (pathname === '/ws/transcribe') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
