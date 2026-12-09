@@ -2,8 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { createRequire } from 'module';
 import { openStatsDb, type StatsDb } from '../../server/lib/stats-db';
 import type { UsageRow } from '../../server/lib/usage-meter';
+
+// Loaded this way because Vite does not know the `node:sqlite` built-in.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 const usage = (over: Partial<UsageRow> = {}): UsageRow => ({
   serviceId: 'svc', provider: 'openai', model: 'gpt-4o-mini', feature: 'translate', calls: 3,
@@ -78,6 +82,27 @@ describe('measured record and deleting', () => {
     expect(db.getService('svc')?.correction?.nlEdited).toBe(2);
     expect(db.getStats('svc').songs).toEqual([{ songId: '1', title: 'O sacred Head' }]);
     expect(db.listServices()).toMatchObject([{ id: 'svc', note: 'mic too soft', costUsd: 0.001 }]);
+  });
+
+  it('keeps the "not a sermon" mark through later saves and leaves the service out of the sermons view', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cttay-stats-'));
+    try {
+      const file = join(dir, 'services.sqlite');
+      const first = openStatsDb(file);
+      first.ensureService('sermon');
+      first.ensureService('rehearsal');
+      expect(first.getService('rehearsal')?.notSermon).toBe(false);
+      first.updateService('rehearsal', { notSermon: true });
+      first.updateService('rehearsal', { recordingSeconds: 60 });
+      expect(first.getService('rehearsal')?.notSermon).toBe(true);
+      expect(first.listServices().filter(s => s.notSermon).map(s => s.id)).toEqual(['rehearsal']);
+      first.close();
+      const raw = new DatabaseSync(file);
+      expect(raw.prepare('SELECT id FROM sermons').all().map(r => r.id)).toEqual(['sermon']);
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('deletes everything and does not let a later write bring it back', () => {

@@ -33,10 +33,10 @@ export default function ServiceList({ currentId, onOpen, onError }: { currentId:
         return (
           <li key={s.id} className="p-2 text-sm">
             <div className="flex items-center gap-2">
-              <button type="button" className="min-w-0 flex-1 text-left hover:underline" onClick={() => onOpen(s.id)}>
+              <button type="button" className={`min-w-0 flex-1 text-left hover:underline${s.notSermon ? ' opacity-60' : ''}`} onClick={() => onOpen(s.id)}>
                 <span className="block font-medium">{s.serviceDate} {time}{s.id === currentId ? ' · this page' : ''}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {name} · {formatDuration(s.recordingSeconds)} · {formatUsd(s.costUsd)}{s.note ? ` · ${s.note}` : ''}
+                  {s.notSermon ? 'Not a sermon · ' : ''}{name} · {formatDuration(s.recordingSeconds)} · {formatUsd(s.costUsd)}{s.note ? ` · ${s.note}` : ''}
                 </span>
               </button>
               <Button size="icon" variant="ghost" onClick={() => setAsking(s.id)} aria-label={`Delete the record of ${s.serviceDate} ${time}`}>

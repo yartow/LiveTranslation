@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { saveServiceNote, type ServiceStatsDto } from '@/lib/sermon/stats-client';
+import { Switch } from '@/components/ui/switch';
+import { saveNotSermon, saveServiceNote, type ServiceStatsDto } from '@/lib/sermon/stats-client';
 
 const share = (edited: number, rows: number) => (rows ? `${Math.round((100 * edited) / rows)}% (${edited} of ${rows} rows)` : '–');
 const secs = (ms: number | null) => (ms === null ? '–' : `${(ms / 1000).toFixed(1)} s`);
@@ -12,12 +13,33 @@ function Line({ label, value }: { label: string; value: string }) {
   return <p><span className="text-muted-foreground">{label}:</span> {value}</p>;
 }
 
-export default function ServiceRecordDetails({ id, stats, onError }: { id: string; stats: ServiceStatsDto; onError: (message: string) => void }) {
+interface Props {
+  id: string;
+  stats: ServiceStatsDto;
+  onError: (message: string) => void;
+  onNotSermonChange: (notSermon: boolean) => void;
+}
+
+export default function ServiceRecordDetails({ id, stats, onError, onNotSermonChange }: Props) {
   const service = stats.service;
   const stored = service?.note ?? '';
   const [note, setNote] = useState(stored);
   const [saved, setSaved] = useState(stored);
   useEffect(() => { setNote(stored); setSaved(stored); }, [id, stored]);
+  const storedNotSermon = service?.notSermon ?? false;
+  const [notSermon, setNotSermon] = useState(storedNotSermon);
+  useEffect(() => { setNotSermon(storedNotSermon); }, [id, storedNotSermon]);
+
+  // Shown at once, put back if the server did not take it.
+  const toggleNotSermon = (value: boolean) => {
+    setNotSermon(value);
+    onNotSermonChange(value);
+    saveNotSermon(id, value).catch(err => {
+      setNotSermon(!value);
+      onNotSermonChange(!value);
+      onError(err instanceof Error ? err.message : 'The change was not saved');
+    });
+  };
 
   const save = () => saveServiceNote(id, note).then(
     () => setSaved(note),
@@ -31,6 +53,10 @@ export default function ServiceRecordDetails({ id, stats, onError }: { id: strin
         <Input value={note} onChange={e => setNote(e.target.value)} maxLength={300} placeholder="Note, e.g. mic too soft" aria-label="Note about this service" />
         <Button type="submit" size="sm" variant="outline" disabled={note === saved}>{note === saved && saved ? 'Saved' : 'Save note'}</Button>
       </form>
+      <label className="flex items-center gap-2">
+        <Switch checked={notSermon} onCheckedChange={toggleNotSermon} data-testid="switch-not-sermon" />
+        <span>Not a sermon — leave out of the statistics</span>
+      </label>
       {c && (
         <div>
           <p className="font-medium">Your corrections</p>

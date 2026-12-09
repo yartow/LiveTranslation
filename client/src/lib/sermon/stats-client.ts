@@ -32,6 +32,7 @@ export interface ServiceRecordDto {
   analysedAt: string | null;
   serviceDate: string | null;
   note: string;
+  notSermon: boolean;
   correction: CorrectionEffort | null;
   settings: SettingsUsed | null;
   reliability: Reliability | null;
@@ -45,6 +46,7 @@ export interface ServiceSummaryDto {
   preacher: string;
   mainTheme: string;
   note: string;
+  notSermon: boolean;
   recordingSeconds: number | null;
   costUsd: number;
 }
@@ -91,6 +93,12 @@ export async function deleteServiceRecord(id: string): Promise<void> {
 export async function saveServiceNote(id: string, note: string): Promise<void> {
   await json(await fetch(`/api/sermon/services/${encodeURIComponent(id)}/note`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+  }));
+}
+
+export async function saveNotSermon(id: string, notSermon: boolean): Promise<void> {
+  await json(await fetch(`/api/sermon/services/${encodeURIComponent(id)}/not-sermon`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notSermon }),
   }));
 }
 
