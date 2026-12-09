@@ -51,6 +51,8 @@ export interface GlossaryDiagnostics {
     /** Hindi/Tamil/Chinese columns in the header, with how many terms each holds (for listener phones). */
     languageColumns: ExtraListenerLang[];
     languageCounts: Partial<Record<ExtraListenerLang, number>>;
+    /** Rows with Hindi/Tamil/Chinese terms by review state (the Status column). */
+    statusCounts?: { 'ai-draft': number; 'ai-reviewed': number; checked: number; unmarked: number };
   };
   prompt: {
     name: string;
@@ -198,6 +200,7 @@ function buildBundle(sel: GlossarySelection): { bundle: GlossaryBundle | null; d
       droppedRows: glossary.droppedRows,
       languageColumns: glossary.languageColumns,
       languageCounts: glossary.languageCounts,
+      statusCounts: glossary.statusCounts,
     },
     prompt: { name: sel.prompt, exists: true, mtimeMs: mdContent.mtimeMs, chars: mdContent.text.length },
     warnings,

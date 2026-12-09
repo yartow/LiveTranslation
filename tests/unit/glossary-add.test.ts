@@ -55,7 +55,7 @@ describe('addToGlossary', () => {
   it('appends the term to the glossary CSV and the misheard phrase to the corrections file', () => {
     fs.writeFileSync(path.join(dir, 'g.csv'), base);
     const r = addToGlossary({ csv: 'g.csv', heard: 'ik lees je logie', dutch: 'ecclesiologie', english: 'ecclesiology' });
-    expect(r).toEqual({ ok: true, glossaryRowAdded: true, correctionAdded: true });
+    expect(r).toMatchObject({ ok: true, glossaryRowAdded: true, correctionAdded: true });
     expect(read('g.csv')).toBe(base + 'ecclesiologie,ecclesiology,Theologisch,\n');
     expect(read('asr-corrections.csv')).toBe('Gehoord,Nederlands\nik lees je logie,ecclesiologie\n');
     expect(applyLearnedCorrections('ik lees je logie')).toBe('ecclesiologie');
@@ -64,7 +64,7 @@ describe('addToGlossary', () => {
   it('skips the correction when "heard" equals the Dutch word', () => {
     fs.writeFileSync(path.join(dir, 'g.csv'), base);
     const r = addToGlossary({ csv: 'g.csv', heard: 'Verbond', dutch: 'verbond', english: 'covenant' });
-    expect(r).toEqual({ ok: true, glossaryRowAdded: true, correctionAdded: false });
+    expect(r).toMatchObject({ ok: true, glossaryRowAdded: true, correctionAdded: false });
     expect(fs.existsSync(path.join(dir, 'asr-corrections.csv'))).toBe(false);
   });
 

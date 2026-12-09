@@ -11,6 +11,7 @@ import {
 import type { AppSettings } from '@/hooks/useSettings';
 import { SettingItem } from './primitives';
 import { listenerColumnsSummary } from '@/lib/listener-languages';
+import GlossaryReview from './GlossaryReview';
 
 // Mirrors server/lib/glossary-store.ts's GlossaryDiagnostics + the
 // stale/available fields getGlossaryStatus() adds — kept as a local type
@@ -22,6 +23,7 @@ interface GlossaryStatus {
   csv: {
     name: string; exists: boolean; totalRows: number; fixedRows: number; contextRows: number; repairedRows: number; droppedRows: number;
     languageColumns?: string[]; languageCounts?: Record<string, number>;
+    statusCounts?: { 'ai-draft': number; 'ai-reviewed': number; checked: number; unmarked: number };
   };
   prompt: { name: string; exists: boolean; chars: number };
   warnings: string[];
@@ -35,10 +37,12 @@ interface GlossaryPanelProps {
   settings: AppSettings;
   onUpdate: (updates: Partial<AppSettings>) => void;
   isOpen: boolean;
+  /** The review spends API credit and rewrites the glossary: not while a service is being recorded. */
+  isRecording?: boolean;
 }
 
 /** The file-based sermon glossary: on/off switch, file pickers, load status. */
-export default function GlossaryPanel({ settings, onUpdate, isOpen }: GlossaryPanelProps) {
+export default function GlossaryPanel({ settings, onUpdate, isOpen, isRecording }: GlossaryPanelProps) {
   const [status, setStatus] = useState<GlossaryStatus | null>(null);
   const [isReloading, setIsReloading] = useState(false);
   const [showWarnings, setShowWarnings] = useState(false);
@@ -151,6 +155,11 @@ export default function GlossaryPanel({ settings, onUpdate, isOpen }: GlossaryPa
                 <p className="text-xs text-muted-foreground" data-testid="text-glossary-languages">
                   {listenerColumnsSummary(status.csv.languageColumns, status.csv.languageCounts)}
                 </p>
+                {status.csv.statusCounts && (
+                  <p className="text-xs text-muted-foreground" data-testid="text-glossary-term-status">
+                    Hindi/Tamil/Chinese terms: {status.csv.statusCounts['ai-draft']} AI draft · {status.csv.statusCounts['ai-reviewed']} AI-reviewed · {status.csv.statusCounts.checked} checked by a person
+                  </p>
+                )}
                 {status.stale && (
                   <p className="text-xs text-amber-600 dark:text-amber-400">
                     The file changed on disk since it was last loaded — reload recommended.
@@ -178,6 +187,8 @@ export default function GlossaryPanel({ settings, onUpdate, isOpen }: GlossaryPa
               {isReloading ? 'Reloading…' : 'Reload files'}
             </Button>
           </div>
+
+          <GlossaryReview csv={settings.sermonGlossaryCsv} disabled={!!isRecording} onChanged={fetchStatus} />
 
           <p className="text-xs text-muted-foreground italic">
             Files must be in the server's glossary folder (<code>data/</code> by default, set with

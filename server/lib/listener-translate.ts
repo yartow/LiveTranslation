@@ -81,7 +81,7 @@ export interface ListenerTranslationLogEntry {
 
 // Per-language base terminology. The glossary CSV's language columns (listener-glossary.ts) add the fixed
 // renderings of whatever terms a request actually contains, on top of these.
-const LANGUAGE_HINTS: Record<ExtraListenerLang, string> = {
+export const LANGUAGE_HINTS: Record<ExtraListenerLang, string> = {
   hi: 'Write in Devanagari script. Use established Hindi Christian terms: God = परमेश्वर, the Lord = प्रभु, Jesus Christ = यीशु मसीह, the Holy Spirit = पवित्र आत्मा, grace = अनुग्रह.',
   ta: 'Write in Tamil script. Use established Tamil Christian terms as in the Tamil Bible: God = தேவன், the Lord = கர்த்தர், Jesus Christ = இயேசு கிறிஸ்து, the Holy Spirit = பரிசுத்த ஆவி.',
   zh: 'Write in Simplified Chinese characters with Chinese punctuation. Use 上帝 for God, 主 for the Lord, 耶稣基督 for Jesus Christ, 圣灵 for the Holy Spirit.',
