@@ -327,7 +327,9 @@ export default function SermonMode() {
   const isRecordingRef = useLatest(isRecording);
   const isPausedRef = useLatest(isPaused);
   const archiveForcedRef = useLatest(archive.forced);
+  const followRef = useRef<(() => void) | null>(null);
   const actionHandlers = useMemo(() => ({
+    followLive: () => followRef.current?.(),
     addRow: () => handleAddRow('target'),
     addLyrics: addLyricsRow,
     toggleAutoTranslate: () => {
@@ -482,6 +484,7 @@ export default function SermonMode() {
         textSize={settings.sermonTextSize}
         collapsed={settings.sermonCollapsedColumn}
         onToggleColumn={toggleSermonColumn}
+        followRef={followRef}
       />
       {selection && !glossarySelection && (
         <AddToGlossaryBubble

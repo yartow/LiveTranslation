@@ -22,6 +22,7 @@ export function shortcutList(isMac: boolean): ShortcutEntry[] {
     { id: 'addRow', group: 'Recording & rows', label: 'Add a row (and type in its English box)', keys: [ctrlAlt('addRow')] },
     { id: 'addLyrics', group: 'Recording & rows', label: 'Add song lyrics (then paste an AllSongs link)', keys: [ctrlAlt('addLyrics')] },
     { id: 'togglePause', group: 'Recording & rows', label: 'Pause / resume the recording (while recording)', keys: [ctrlAlt('togglePause')] },
+    { id: 'followLive', group: 'Recording & rows', label: 'Leave the cell, jump to the bottom and scroll along with new text again', keys: isMac ? [ctrlAlt('followLive'), '⌘⌥F'] : [ctrlAlt('followLive')] },
     { id: 'nextRow', group: 'Recording & rows', label: 'Save the cell and go to the same cell of the next row (in the last row: adds a row)', keys: [enter] },
     { id: 'newline', group: 'Recording & rows', label: 'New line inside a cell', keys: [`${shift}${enter}`] },
 

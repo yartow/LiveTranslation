@@ -70,7 +70,7 @@ export function isTextSmallerChord(chord: KeyChord): boolean {
 // because Chrome owns most Cmd+letter chords, and rather than plain Ctrl because Ctrl+A/E/K/N/P are text-editing
 // keys inside a macOS text field. Matched while a cell has focus, like the layout chords.
 
-export type ActionChordId = 'addRow' | 'addLyrics' | 'toggleAutoTranslate' | 'toggleListeners' | 'toggleSaveRecording' | 'togglePause';
+export type ActionChordId = 'addRow' | 'addLyrics' | 'toggleAutoTranslate' | 'toggleListeners' | 'toggleSaveRecording' | 'togglePause' | 'followLive';
 
 /** The letter key (KeyboardEvent.code) of each Ctrl+Alt action chord. */
 export const ACTION_CHORD_CODES: Record<ActionChordId, string> = {
@@ -80,11 +80,15 @@ export const ACTION_CHORD_CODES: Record<ActionChordId, string> = {
   toggleListeners: 'KeyB',
   toggleSaveRecording: 'KeyS',
   togglePause: 'KeyP',
+  followLive: 'KeyF',
 };
 
 /** Which action a Ctrl+Alt+<letter> chord is, or null. Shift/Cmd make it a different chord; IME composition never counts. */
 export function actionChordFor(chord: KeyChord): ActionChordId | null {
-  if (chord.isComposing || !chord.ctrlKey || !chord.altKey || chord.metaKey || chord.shiftKey) return null;
+  if (chord.isComposing || !chord.altKey || chord.shiftKey) return null;
+  // Following the live text also answers to Cmd+Option+F on a Mac.
+  if (chord.metaKey && !chord.ctrlKey && chord.code === ACTION_CHORD_CODES.followLive) return 'followLive';
+  if (!chord.ctrlKey || chord.metaKey) return null;
   for (const [id, code] of Object.entries(ACTION_CHORD_CODES) as [ActionChordId, string][]) {
     if (chord.code === code) return id;
   }

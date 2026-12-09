@@ -29,6 +29,8 @@ interface SegmentGridProps {
   /** Which column is hidden (display:none: the cells stay mounted, so focus, pending commits and DOM syncs survive). */
   collapsed: CollapsedColumn;
   onToggleColumn: (which: 'source' | 'target') => void;
+  /** Filled with "follow the live text again", for the Ctrl+Alt+F shortcut. */
+  followRef: React.MutableRefObject<(() => void) | null>;
 }
 
 // Ctrl, not Cmd, on macOS too (Chrome owns Cmd+1..8); Ctrl+Alt+1/2 also works — see hotkeys.ts.
@@ -40,7 +42,7 @@ const NEAR_BOTTOM_PX = 80;
 // is already near it AND nothing inside the grid is focused. Otherwise a
 // "N nieuwe segmenten" pill appears instead of yanking the view out from
 // under someone mid-edit or mid-read.
-export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn }: SegmentGridProps) {
+export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn, followRef }: SegmentGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pendingNew, setPendingNew] = useState(0);
   const prevCountRef = useRef(state.ids.length);
@@ -107,12 +109,18 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     if (active instanceof HTMLElement && containerRef.current?.contains(active) && active.dataset.cell === collapsed) active.blur();
   }, [collapsed]);
 
+  // Auto-scroll stays off while a cell has focus, so leave it first (blur commits the edit). Not a smooth
+  // scroll: its first scroll events are far from the bottom and would switch following off again.
   const jumpToBottom = useCallback(() => {
     const el = containerRef.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    if (!el) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && el.contains(active)) active.blur();
+    el.scrollTo({ top: el.scrollHeight });
     stickToBottomRef.current = true;
     setPendingNew(0);
   }, []);
+  followRef.current = jumpToBottom;
 
   // Return in a cell: same cell of the next row, or a new row after the last. Stable (reads the
   // latest state through a ref) so the memoized rows don't re-render when segments change.

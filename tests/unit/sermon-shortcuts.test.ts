@@ -25,7 +25,15 @@ describe('action chords (Ctrl+Alt+letter)', () => {
     expect(actionChordFor(chord({ ctrlKey: true, altKey: true, code: 'KeyZ' }))).toBeNull();
   });
 
-  it('uses six different letters', () => {
+  it('also follows the live text on Cmd+Option+F, and lists that on a Mac only', () => {
+    expect(actionChordFor(chord({ metaKey: true, altKey: true, code: 'KeyF' }))).toBe('followLive');
+    expect(actionChordFor(chord({ metaKey: true, code: 'KeyF' }))).toBeNull();
+    expect(actionChordFor(chord({ metaKey: true, altKey: true, code: 'KeyN' }))).toBeNull();
+    expect(shortcutList(true).find(e => e.id === 'followLive')?.keys).toContain('⌘⌥F');
+    expect(shortcutList(false).find(e => e.id === 'followLive')?.keys).toEqual(['Ctrl+Alt+F']);
+  });
+
+  it('uses a different letter for every action', () => {
     expect(new Set(Object.values(ACTION_CHORD_CODES)).size).toBe(ids.length);
   });
 });
