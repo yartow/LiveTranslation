@@ -155,6 +155,7 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
         </Button>
 
         {listing ? <ServiceList currentId={sessionId} onOpen={openRecord} onError={setError} /> : (<>
+        {service?.notSermon && <p className="text-sm text-muted-foreground" data-testid="stats-not-sermon">Marked as not a sermon: left out of the statistics.</p>}
         <dl className="divide-y divide-border" data-testid="stats-list">
           <Row testId="stat-openai" label="Cost for using OpenAI API" value={formatUsd(t?.openaiUsd)} hint={t ? `${t.openaiTokens.toLocaleString()} tokens` : undefined} />
           <Row testId="stat-anthropic" label="Cost for Anthropic API" value={formatUsd(t?.anthropicUsd)} hint={t ? `${t.anthropicTokens.toLocaleString()} tokens` : undefined} />
@@ -197,7 +198,10 @@ export default function StatsDialog({ open, onOpenChange, sessionId, getActivity
           </div>
         )}
 
-        {stats && stats.stored && <ServiceRecordDetails id={viewId} stats={stats} onError={setError} />}
+        {stats && stats.stored && <ServiceRecordDetails
+          id={viewId} stats={stats} onError={setError}
+          onNotSermonChange={notSermon => setStats(s => (s?.service ? { ...s, service: { ...s.service, notSermon } } : s))}
+        />}
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="text-[11px] text-muted-foreground">

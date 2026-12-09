@@ -627,6 +627,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ ok: true });
   }));
 
+  app.put('/api/sermon/services/:id/not-sermon', rateLimiter, statsRoute((req, res, db) => {
+    const id = recordId(req.params.id, res);
+    if (!id) return;
+    const notSermon = req.body?.notSermon;
+    if (typeof notSermon !== 'boolean') return void res.status(400).json({ error: 'Invalid value' });
+    db.undelete(id);
+    db.updateService(id, { notSermon });
+    res.json({ ok: true });
+  }));
+
   app.post('/api/sermon/service-record', rateLimiter, statsRoute((req, res, db) => {
     if (!hasRestartHeader(req.headers)) return void res.status(403).json({ error: 'Missing request header' });
     const id = recordId(req.body?.sessionId, res);

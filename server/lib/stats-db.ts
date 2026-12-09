@@ -55,6 +55,8 @@ export interface ServiceRecord {
   analysisModel: string;
   /** The operator's one-line remark. */
   note: string;
+  /** Marked by the operator (a rehearsal, meeting, test …): left out of the `sermons` view. */
+  notSermon: boolean;
   correction: CorrectionEffort | null;
   settings: SettingsUsed | null;
   reliability: Reliability | null;
@@ -69,6 +71,7 @@ export interface ServiceSummary {
   preacher: string;
   mainTheme: string;
   note: string;
+  notSermon: boolean;
   recordingSeconds: number | null;
   costUsd: number;
 }
@@ -182,6 +185,9 @@ const MIGRATIONS: string[] = [
    CREATE TABLE deleted_services (id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL);`,
   // 4: per page load, see service-parts.ts.
   `ALTER TABLE services ADD COLUMN parts_json TEXT NOT NULL DEFAULT '';`,
+  // 5: sessions that are not a sermon. Query `sermons` instead of `services` for statistics.
+  `ALTER TABLE services ADD COLUMN not_sermon INTEGER NOT NULL DEFAULT 0;
+   CREATE VIEW sermons AS SELECT * FROM services WHERE not_sermon = 0;`,
 ];
 
 const parsed = <T>(v: unknown): T | null => {
@@ -244,7 +250,7 @@ export class StatsDb {
       sermonWordsNl: 'sermon_words_nl', sermonWordsEn: 'sermon_words_en', sermonRowFirst: 'sermon_row_first',
       sermonRowLast: 'sermon_row_last', rowCount: 'row_count', boundaryConfidence: 'boundary_confidence',
       mainTheme: 'main_theme', summaryText: 'summary_text', analysedAt: 'analysed_at',
-      analysisProvider: 'analysis_provider', analysisModel: 'analysis_model', note: 'note',
+      analysisProvider: 'analysis_provider', analysisModel: 'analysis_model', note: 'note', notSermon: 'not_sermon',
       correction: 'correction_json', settings: 'settings_json', reliability: 'reliability_json',
     };
     const sets: string[] = ['updated_at = ?'];
@@ -253,7 +259,8 @@ export class StatsDb {
       const value = (patch as Record<string, unknown>)[key];
       if (value === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(column.endsWith('_json') ? JSON.stringify(value) : value as string | number | null);
+      // node:sqlite does not bind booleans.
+      values.push(column.endsWith('_json') ? JSON.stringify(value) : typeof value === 'boolean' ? Number(value) : value as string | number | null);
     }
     this.db.prepare(`UPDATE services SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
   }
@@ -324,7 +331,7 @@ export class StatsDb {
       rowCount: (r.row_count as number | null) ?? null,
       boundaryConfidence: String(r.boundary_confidence), mainTheme: String(r.main_theme), summaryText: String(r.summary_text),
       analysedAt: (r.analysed_at as string | null) ?? null, analysisProvider: String(r.analysis_provider), analysisModel: String(r.analysis_model),
-      note: String(r.note), correction: parsed<CorrectionEffort>(r.correction_json),
+      note: String(r.note), notSermon: Number(r.not_sermon) === 1, correction: parsed<CorrectionEffort>(r.correction_json),
       settings: parsed<SettingsUsed>(r.settings_json), reliability: parsed<Reliability>(r.reliability_json),
     };
   }
@@ -379,7 +386,7 @@ export class StatsDb {
        FROM services s ORDER BY s.service_date DESC, s.created_at DESC`,
     ).all() as Array<Record<string, unknown>>).map(r => ({
       id: String(r.id), serviceDate: (r.service_date as string | null) ?? null, createdAt: String(r.created_at),
-      title: String(r.title), preacher: String(r.preacher), mainTheme: String(r.main_theme), note: String(r.note),
+      title: String(r.title), preacher: String(r.preacher), mainTheme: String(r.main_theme), note: String(r.note), notSermon: Number(r.not_sermon) === 1,
       recordingSeconds: (r.recording_seconds as number | null) ?? null, costUsd: Number(r.cost),
     }));
   }
