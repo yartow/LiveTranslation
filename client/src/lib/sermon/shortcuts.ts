@@ -33,6 +33,7 @@ export function shortcutList(isMac: boolean): ShortcutEntry[] {
     { id: 'refreshAll', group: 'Translating', label: 'Translate all changed rows (Refresh)', keys: [`${cmd}${shift}${enter}`] },
     { id: 'refreshOne', group: 'Translating', label: 'Translate only the row you are in', keys: [`${cmd}${enter}`] },
 
+    { id: 'search', group: 'View', label: 'Search for a word (Enter = next, Shift+Enter = previous, Esc = close)', keys: [`${cmd}F`] },
     { id: 'textBigger', group: 'View', label: 'Bigger text', keys: ['Ctrl+='] },
     { id: 'textSmaller', group: 'View', label: 'Smaller text', keys: ['Ctrl+-'] },
     { id: 'hideSource', group: 'View', label: 'Hide / show the Dutch column', keys: ['Ctrl+1', 'Ctrl+Alt+1'] },

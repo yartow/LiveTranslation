@@ -28,6 +28,12 @@ export function isRefreshOneChord(chord: KeyChord): boolean {
   return (chord.metaKey || chord.ctrlKey) && !chord.shiftKey && isEnterCode(chord);
 }
 
+/** Cmd+F on a Mac, Ctrl+F elsewhere — search the grid. */
+export function isSearchChord(chord: KeyChord, isMac: boolean): boolean {
+  const mod = isMac ? chord.metaKey && !chord.ctrlKey : chord.ctrlKey && !chord.metaKey;
+  return !chord.isComposing && mod && !chord.shiftKey && !chord.altKey && chord.code === 'KeyF';
+}
+
 /** Plain Enter (no Shift/Cmd/Ctrl/Alt) in a segment cell — save it and move to the same cell in the next row. */
 export function isNextRowChord(chord: KeyChord): boolean {
   return !chord.metaKey && !chord.ctrlKey && !chord.shiftKey && !chord.altKey && isEnterCode(chord);
