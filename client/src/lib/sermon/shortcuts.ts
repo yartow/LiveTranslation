@@ -22,6 +22,7 @@ export function shortcutList(isMac: boolean): ShortcutEntry[] {
     { id: 'addRow', group: 'Recording & rows', label: 'Add a row (and type in its English box)', keys: [ctrlAlt('addRow')] },
     { id: 'addLyrics', group: 'Recording & rows', label: 'Add song lyrics (then paste an AllSongs link)', keys: [ctrlAlt('addLyrics')] },
     { id: 'togglePause', group: 'Recording & rows', label: 'Pause / resume the recording (while recording)', keys: [ctrlAlt('togglePause')] },
+    { id: 'followLive', group: 'Recording & rows', label: 'Leave the cell, jump to the bottom and scroll along with new text again', keys: isMac ? [ctrlAlt('followLive'), '⌘⌥F'] : [ctrlAlt('followLive')] },
     { id: 'nextRow', group: 'Recording & rows', label: 'Save the cell and go to the same cell of the next row (in the last row: adds a row)', keys: [enter] },
     { id: 'newline', group: 'Recording & rows', label: 'New line inside a cell', keys: [`${shift}${enter}`] },
 
@@ -32,6 +33,7 @@ export function shortcutList(isMac: boolean): ShortcutEntry[] {
     { id: 'refreshAll', group: 'Translating', label: 'Translate all changed rows (Refresh)', keys: [`${cmd}${shift}${enter}`] },
     { id: 'refreshOne', group: 'Translating', label: 'Translate only the row you are in', keys: [`${cmd}${enter}`] },
 
+    { id: 'search', group: 'View', label: 'Search for a word (Enter = next, Shift+Enter = previous, Esc = close)', keys: [`${cmd}F`] },
     { id: 'textBigger', group: 'View', label: 'Bigger text', keys: ['Ctrl+='] },
     { id: 'textSmaller', group: 'View', label: 'Smaller text', keys: ['Ctrl+-'] },
     { id: 'hideSource', group: 'View', label: 'Hide / show the Dutch column', keys: ['Ctrl+1', 'Ctrl+Alt+1'] },

@@ -1,13 +1,17 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
-import { ChevronDown, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ChevronDown, Search, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { TEXT_SIZE_EVENT } from '@/hooks/useAutoGrowOnResize';
 import { visibleCell, type CollapsedColumn } from '@/lib/sermon/layout';
 import { selectOrdered, selectNextId, type SegmentStoreState, type SegmentAction } from '@/lib/sermon/segment-store';
 import { focusSegmentCell, type CellKind } from '@/lib/sermon/focus-cell';
 import type { ConfidenceStore } from '@/lib/sermon/confidence-store';
 import { useRowDelete } from '@/hooks/useRowDelete';
+import { useSermonSearch } from '@/hooks/useSermonSearch';
+import SearchBar from './SearchBar';
 import SegmentRow from './SegmentRow';
 import DeleteBar from './DeleteBar';
+import { shortcutHint } from '@/lib/sermon/shortcuts';
+import { isMacPlatform } from '@/lib/platform';
 import type { SourceSelection } from './AddToGlossaryBubble';
 
 interface SegmentGridProps {
@@ -29,6 +33,8 @@ interface SegmentGridProps {
   /** Which column is hidden (display:none: the cells stay mounted, so focus, pending commits and DOM syncs survive). */
   collapsed: CollapsedColumn;
   onToggleColumn: (which: 'source' | 'target') => void;
+  /** Filled with "follow the live text again", for the Ctrl+Alt+F shortcut. */
+  followRef: React.MutableRefObject<(() => void) | null>;
 }
 
 // Ctrl, not Cmd, on macOS too (Chrome owns Cmd+1..8); Ctrl+Alt+1/2 also works — see hotkeys.ts.
@@ -40,7 +46,7 @@ const NEAR_BOTTOM_PX = 80;
 // is already near it AND nothing inside the grid is focused. Otherwise a
 // "N nieuwe segmenten" pill appears instead of yanking the view out from
 // under someone mid-edit or mid-read.
-export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn }: SegmentGridProps) {
+export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn, followRef }: SegmentGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pendingNew, setPendingNew] = useState(0);
   const prevCountRef = useRef(state.ids.length);
@@ -51,6 +57,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
 
   const { selected, toggleSelect, clearSelection, deleteRow, deleteSelected, undoDelete, dismissUndo, restoredRef } =
     useRowDelete(state, dispatch, activeSegmentIdRef, containerRef);
+
+  const search = useSermonSearch(state, collapsed, containerRef);
 
   const isNearBottom = useCallback(() => {
     const el = containerRef.current;
@@ -80,7 +88,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     if (grew <= 0 || restored) return;
     const el = containerRef.current;
     const editingInside = !!el && el.contains(document.activeElement);
-    if (stickToBottomRef.current && !editingInside) {
+    if (stickToBottomRef.current && !editingInside && !search.openRef.current) {
       requestAnimationFrame(() => { el?.scrollTo({ top: el.scrollHeight }); });
     } else {
       setPendingNew(n => n + grew);
@@ -107,12 +115,20 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     if (active instanceof HTMLElement && containerRef.current?.contains(active) && active.dataset.cell === collapsed) active.blur();
   }, [collapsed]);
 
+  // Auto-scroll stays off while a cell has focus, so leave it first (blur commits the edit). Not a smooth
+  // scroll: its first scroll events are far from the bottom and would switch following off again.
+  const closeSearch = search.close;
   const jumpToBottom = useCallback(() => {
     const el = containerRef.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    if (!el) return;
+    closeSearch();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && el.contains(active)) active.blur();
+    el.scrollTo({ top: el.scrollHeight });
     stickToBottomRef.current = true;
     setPendingNew(0);
-  }, []);
+  }, [closeSearch]);
+  followRef.current = jumpToBottom;
 
   // Return in a cell: same cell of the next row, or a new row after the last. Stable (reads the
   // latest state through a ref) so the memoized rows don't re-render when segments change.
@@ -197,7 +213,19 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             </button>
           </div>
           {/* Lines up with each row's select/delete column. */}
-          <div className="hidden md:block w-14 shrink-0" />
+          <div className="w-8 md:w-14 shrink-0 flex items-center justify-center">
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={search.openSearch}
+              className="p-1 rounded hover:bg-accent hover:text-foreground"
+              aria-label="Search"
+              title={`Search (${shortcutHint('search', isMacPlatform)})`}
+              data-testid="button-search"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         {segments.length === 0 && (
           <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
@@ -222,6 +250,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
           />
         ))}
       </div>
+      {search.open && <SearchBar search={search} />}
       {pendingNew > 0 && (
         <button
           type="button"

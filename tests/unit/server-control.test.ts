@@ -3,7 +3,11 @@ import { probeServer, stopProblem, restartProblem } from '../../client/src/lib/s
 
 describe('probeServer', () => {
   it('tells an answer, a refused connection and a hanging one apart', async () => {
-    expect(await probeServer(50, async () => new Response('', { status: 500 }))).toBe('up');
+    const server: typeof fetch = async url => Response.json({ n: new URL(String(url), 'http://x').searchParams.get('n') });
+    expect(await probeServer(50, server)).toBe('up');
+    // an answer that did not come from the running server does not count
+    expect(await probeServer(50, async () => Response.json({ n: 'old' }))).toBe('down');
+    expect(await probeServer(50, async () => new Response('<html>cached page</html>'))).toBe('down');
     expect(await probeServer(50, async () => { throw new TypeError('Failed to fetch'); })).toBe('down');
     const hang: typeof fetch = (_url, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));

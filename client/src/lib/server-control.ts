@@ -7,9 +7,14 @@ export type ServerState = 'up' | 'silent' | 'down';
 export async function probeServer(timeoutMs = 2000, fetcher: typeof fetch = fetch): Promise<ServerState> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // Only a running server can send this number back. A reply from anywhere else (a cache, a browser worker)
+  // used to count as "still there", so a stopped server was reported as not stopping.
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
-    await fetcher('/api/asr-debug/status', { cache: 'no-store', signal: controller.signal });
-    return 'up'; // any answer, also an error status, means the server is still there
+    const res = await fetcher(`/api/alive?n=${nonce}`, { cache: 'no-store', signal: controller.signal });
+    const body = await res.json().catch(() => null);
+    if (controller.signal.aborted) return 'silent';
+    return body?.n === nonce ? 'up' : 'down';
   } catch {
     return controller.signal.aborted ? 'silent' : 'down';
   } finally {
@@ -28,7 +33,7 @@ const forceQuit = (port: string) =>
 export function stopProblem(state: 'up' | 'silent', port: string): ServerProblem {
   return {
     what: state === 'up'
-      ? `The server did not stop: it was asked to, but 20 seconds later it still answers on port ${port}. Listener phones may still be connected.`
+      ? `The server did not stop: it was asked to, but 20 seconds later it still answers on port ${port}.`
       : `The server has not fully stopped: port ${port} still accepts connections but gives no answer, so it may be frozen.`,
     steps: ['Wait a minute, then press "Check again".', forceQuit(port), 'Details are in data/launcher.log in the app folder.'],
   };

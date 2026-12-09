@@ -861,6 +861,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // asks whether it is on, then posts its on-screen segments so a transcript gap can be traced
   // to the stage that lost it. text/plain because the global JSON parser caps bodies at 100 KB,
   // which a whole sermon's segments exceed.
+  // "Is the server still there?" for Stop and Restart (client/src/lib/server-control.ts).
+  app.get('/api/alive', (req, res) => {
+    res.json({ n: typeof req.query.n === 'string' ? req.query.n.slice(0, 64) : '' });
+  });
+
   app.get('/api/asr-debug/status', (req, res) => {
     // The folder path is the operator's business; the rest tells a page whether it may post.
     const dir = isOperatorRequest(req.socket.remoteAddress) ? getCurrentArchiveDir() : null;

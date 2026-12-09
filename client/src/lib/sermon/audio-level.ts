@@ -8,8 +8,9 @@ export const METER_FLOOR_DB = -60;
 /** A peak this high means samples are being clipped by the input stage. */
 export const CLIP_PEAK = 0.95;
 const CLIP_HOLD_MS = 1500;
-/** Release time: how fast the bar falls (it rises instantly, so a shout is never missed). */
-const RELEASE = 0.15;
+/** Release per audio frame (~256 ms): how fast the bar falls, about 6 dB a frame so a pause between sentences
+ *  shows. It rises instantly, so a shout is never missed. */
+const RELEASE = 0.5;
 
 export function rmsToDb(rms: number): number {
   if (!(rms > 0)) return METER_FLOOR_DB;
