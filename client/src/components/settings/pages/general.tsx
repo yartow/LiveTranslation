@@ -3,6 +3,7 @@ import LanguageSelector from '@/components/LanguageSelector';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
@@ -428,7 +429,7 @@ export function OllamaPage({ settings, onUpdate }: SettingsPageProps) {
 
 // ── Glossary ──
 
-export function GlossaryPage({ settings, onUpdate, isOpen }: SettingsPageProps) {
+export function GlossaryPage({ settings, onUpdate, isOpen, isRecording }: SettingsPageProps) {
   return (
     <div className="space-y-6">
       <PageHeader pageId="glossary" />
@@ -450,7 +451,7 @@ export function GlossaryPage({ settings, onUpdate, isOpen }: SettingsPageProps) 
         />
       </SettingItem>
 
-      <GlossaryPanel settings={settings} onUpdate={onUpdate} isOpen={isOpen} />
+      <GlossaryPanel settings={settings} onUpdate={onUpdate} isOpen={isOpen} isRecording={isRecording} />
     </div>
   );
 }
@@ -484,12 +485,15 @@ async function postServerCommand(path: '/api/restart' | '/api/stop', name: strin
   }
 }
 
-/** 'down' as soon as nothing listens any more; otherwise what it was still doing after about 20 s. */
-async function waitForStop(): Promise<ServerState> {
+const STOP_WAIT_MS = 20_000;
+
+/** 'down' as soon as nothing listens any more; otherwise what it was still doing after about 20 s. `onTick` gets the elapsed ms. */
+async function waitForStop(onTick?: (elapsedMs: number) => void): Promise<ServerState> {
   const started = Date.now();
   let state: ServerState = 'up';
-  while (Date.now() - started < 20_000) {
-    await new Promise(r => setTimeout(r, 500));
+  while (Date.now() - started < STOP_WAIT_MS) {
+    await new Promise(r => setTimeout(r, 250));
+    onTick?.(Date.now() - started);
     state = await probeServer();
     if (state === 'down') break;
   }
@@ -517,6 +521,7 @@ const reasonOf = (err: unknown) => (err instanceof Error ? err.message : 'unknow
 export function ServerPage({ isRecording }: SettingsPageProps) {
   const [phase, setPhase] = useState<RestartPhase>('idle');
   const [problem, setProblem] = useState<ServerProblem | null>(null);
+  const [stopElapsedMs, setStopElapsedMs] = useState(0);
 
   const fail = (found: ServerProblem) => {
     setProblem(found);
@@ -539,6 +544,7 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
 
   const stop = async () => {
     setPhase('stopping');
+    setStopElapsedMs(0);
     setProblem(null);
     try {
       await postServerCommand('/api/stop', 'Stop');
@@ -548,7 +554,7 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
       else fail(requestProblem('Stop', reasonOf(err)));
       return;
     }
-    const state = await waitForStop();
+    const state = await waitForStop(setStopElapsedMs);
     if (state === 'down') setPhase('stopped');
     else fail(stopProblem(state, serverPort()));
   };
@@ -604,6 +610,14 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
       </SettingItem>
       {isRecording && <Warning>Stop the recording first — restarting or stopping would cut it off.</Warning>}
       {phase === 'confirm-stop' && <Note>Listener phones lose the translation. Rows on screen are autosaved; you will be offered Restore.</Note>}
+      {phase === 'stopping' && (
+        <div className="space-y-1" role="status" aria-live="polite" data-testid="stop-progress">
+          <Progress value={Math.min(100, (stopElapsedMs / STOP_WAIT_MS) * 100)} className="h-2" />
+          <p className="text-xs text-muted-foreground">
+            Stopping… {Math.max(0, Math.ceil((STOP_WAIT_MS - stopElapsedMs) / 1000))} s left at most — it finishes as soon as the server has shut down.
+          </p>
+        </div>
+      )}
       {phase === 'stopped' && <Note>The server has stopped. Close this tab; click the CTT.AY icon to start again.</Note>}
       {phase === 'confirm' && <Note>The page reloads when the server is back (a few seconds, up to half a minute after an update). Rows on screen are autosaved; you will be offered Restore.</Note>}
       {phase === 'restarting' && <Note>Waiting for the server to come back…</Note>}

@@ -22,6 +22,10 @@ export interface GlossarySaved {
   fixRow: boolean;
   glossaryRowAdded: boolean;
   correctionAdded: boolean;
+  /** AI-drafted Hindi/Tamil/Chinese terms for the new row (marked "AI draft" in the CSV), when it got any. */
+  languageTerms?: Record<string, string>;
+  /** Why the drafting failed; the row itself is saved either way. */
+  languageDraftError?: string;
 }
 
 interface AddToGlossaryDialogProps {
@@ -81,6 +85,7 @@ export default function AddToGlossaryDialog({ selection, glossaryCsv, suggestedD
       onSaved({
         selection, heard: heard.trim(), dutch: dutch.trim(), fixRow: fixRow && !rowless,
         glossaryRowAdded: !!json.glossaryRowAdded, correctionAdded: !!json.correctionAdded,
+        languageTerms: json.languageTerms, languageDraftError: json.languageDraftError,
       });
     } catch {
       setError('Could not reach the server.');

@@ -81,7 +81,7 @@ describe('parseGlossaryCsv', () => {
 describe('parseGlossaryCsv edge cases', () => {
   it('returns empty result for empty input', () => {
     const result = parseGlossaryCsv('');
-    expect(result).toEqual({ fixed: [], fixedAll: [], context: [], totalRows: 0, repairedRows: 0, droppedRows: 0, warnings: [], languageColumns: [], languageCounts: {} });
+    expect(result).toEqual({ fixed: [], fixedAll: [], context: [], totalRows: 0, repairedRows: 0, droppedRows: 0, warnings: [], languageColumns: [], languageCounts: {}, statusCounts: { 'ai-draft': 0, 'ai-reviewed': 0, checked: 0, unmarked: 0 } });
   });
 
   it('warns but does not throw on an unexpected header', () => {

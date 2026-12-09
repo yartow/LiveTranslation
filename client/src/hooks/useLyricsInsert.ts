@@ -60,14 +60,10 @@ export function useLyricsInsert(opts: {
           return;
         }
         dispatch({ type: 'REPLACE_WITH_LYRICS', id, rows: plan.rows, now: Date.now() });
-        const verses = plan.rows.filter(r => r.lyrics.part === 'verse').length;
-        const how = plan.english === 'as-is' ? 'English'
-          : plan.english === 'from-allsongs' ? 'English version from AllSongs'
-          : 'being translated';
-        toastRef.current({
-          title: `Added “${song.title ?? 'song'}”`,
-          description: [`${verses} ${verses === 1 ? 'part' : 'parts'}, ${how}.`, ...plan.warnings].join(' '),
-        });
+        // No "Added …" toast: the rows appearing is the confirmation. Only a problem is worth a toast.
+        if (plan.warnings.length) {
+          toastRef.current({ title: `Added “${song.title ?? 'song'}”`, description: plan.warnings.join(' ') });
+        }
       })
       .catch(err => toastRef.current({
         title: 'Could not add the song',

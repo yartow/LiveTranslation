@@ -280,9 +280,13 @@ export default function SermonMode() {
         rowNote = ' The row had changed, so it was left as it is.';
       }
     }
+    const drafted = r.languageTerms ? Object.values(r.languageTerms).join(' · ') : '';
+    const termNote = drafted
+      ? ` AI draft for the phones: ${drafted} (check it later in Settings → Glossary).`
+      : r.languageDraftError ? ` Hindi/Tamil/Chinese terms could not be drafted: ${r.languageDraftError}` : '';
     toast({
       title: 'Added to glossary',
-      description: (r.correctionAdded ? 'New transcripts are corrected automatically.' : 'Saved.') + rowNote,
+      description: (r.correctionAdded ? 'New transcripts are corrected automatically.' : 'Saved.') + rowNote + termNote,
     });
   }, [applyAction, toast, suggestionBeingAdded, dismissSuggestion, stateRef]);
 
@@ -368,7 +372,7 @@ export default function SermonMode() {
             {...(headerCollapsed ? ({ inert: '' } as Record<string, string>) : {})}
             data-testid="header-block"
           >
-          <Header isDark={isDark} onThemeToggle={() => setIsDark(d => !d)} onSettingsOpen={() => setIsSettingsOpen(true)} onCollapse={() => setHeaderCollapsed(true)} collapseHint="Ctrl+3" />
+          <Header recordingState={isRecording ? (isPaused ? 'paused' : 'recording') : 'idle'} isDark={isDark} onThemeToggle={() => setIsDark(d => !d)} onSettingsOpen={() => setIsSettingsOpen(true)} onCollapse={() => setHeaderCollapsed(true)} collapseHint="Ctrl+3" />
           <SermonToolbar
             isRecording={isRecording}
             isProcessing={isProcessing}

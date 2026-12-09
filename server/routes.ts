@@ -17,6 +17,8 @@ import { translateSegments, type TranslateItemResult, type SermonTranslationProv
 import { parseSermonItems } from './lib/sermon-items';
 import { parseCorrectionExamples } from './lib/sermon-prompt';
 import { addToGlossary } from './lib/glossary-add';
+import { draftForNewRow, reviewDrafts, applyReview, countDrafts, REVIEW_MODEL, REVIEW_MAX_ROWS, type ReviewDecision } from './lib/glossary-lang-service';
+import { isExtraListenerLang } from './lib/listener-lang';
 import {
   saveTranscript, isValidSessionId, isTranscriptName, listTranscripts, readTranscript, readSummary, saveSummary, SummaryExistsError,
 } from './lib/transcript-file';
@@ -421,7 +423,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ASR corrections file (server/lib/glossary-add.ts). Loopback-only like the
   // mic-volume endpoints — it writes into GLOSSARY_DIR, so another device on
   // the LAN must not be able to reach it (unless ALLOW_REMOTE_OPERATOR=true).
-  app.post('/api/sermon/glossary/add', rateLimiter, (req, res) => {
+  app.post('/api/sermon/glossary/add', rateLimiter, async (req, res) => {
     if (!isOperatorRequest(req.socket.remoteAddress)) {
       return res.status(403).json({ error: 'Only available from the operator machine' });
     }
@@ -441,8 +443,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!result.ok) {
       return res.status(result.status).json({ error: result.error, existingEnglish: result.existingEnglish });
     }
+    // The row is saved; now an AI draft of its Hindi/Tamil/Chinese terms (marked ai-draft in the CSV). A failure
+    // here never fails the add — the answer says so and Settings → Glossary can review/retry later.
+    let languageTerms: Record<string, string> | undefined;
+    let languageDraftError: string | undefined;
+    if (result.row) {
+      const draft = await draftForNewRow(parsedCsv, result.row);
+      if (Object.keys(draft.terms).length > 0) languageTerms = draft.terms;
+      if (!draft.ok) languageDraftError = draft.error;
+    }
     reloadGlossary({ csv: parsedCsv });
-    res.json({ ok: true, glossaryRowAdded: result.glossaryRowAdded, correctionAdded: result.correctionAdded });
+    res.json({ ok: true, glossaryRowAdded: result.glossaryRowAdded, correctionAdded: result.correctionAdded, languageTerms, languageDraftError });
+  });
+
+  // Settings → Glossary → "Review AI-drafted terms". Loopback-only and needs the custom header (see RESTART_HEADER).
+  // /review only PROPOSES (nothing is written); /review/apply writes what the operator accepted.
+  const glossaryReviewGuard = (req: express.Request, res: express.Response): string | null => {
+    if (!isOperatorRequest(req.socket.remoteAddress)) {
+      res.status(403).json({ error: 'Only available from the operator machine' });
+      return null;
+    }
+    if (!hasRestartHeader(req.headers)) {
+      res.status(403).json({ error: 'Missing header' });
+      return null;
+    }
+    const csv = parseGlossaryName(req.body?.csv, 'csv');
+    if (csv === 'invalid' || csv === null) {
+      res.status(400).json({ error: 'Invalid csv — must be a plain filename ending in .csv' });
+      return null;
+    }
+    return csv;
+  };
+
+  app.post('/api/sermon/glossary/review/count', rateLimiter, (req, res) => {
+    const csv = glossaryReviewGuard(req, res);
+    if (!csv) return;
+    try {
+      res.json({ drafts: countDrafts(csv), perRun: REVIEW_MAX_ROWS, model: REVIEW_MODEL });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Could not read the glossary' });
+    }
+  });
+
+  app.post('/api/sermon/glossary/review', rateLimiter, async (req, res) => {
+    const csv = glossaryReviewGuard(req, res);
+    if (!csv) return;
+    try {
+      res.json(await reviewDrafts(csv));
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Review failed' });
+    }
+  });
+
+  app.post('/api/sermon/glossary/review/apply', rateLimiter, (req, res) => {
+    const csv = glossaryReviewGuard(req, res);
+    if (!csv) return;
+    const { mtimeMs, decisions } = req.body ?? {};
+    if (typeof mtimeMs !== 'number' || !Array.isArray(decisions) || decisions.length > REVIEW_MAX_ROWS) {
+      return res.status(400).json({ error: 'Invalid review result' });
+    }
+    const clean: ReviewDecision[] = [];
+    for (const d of decisions) {
+      if (!d || typeof d.nl !== 'string' || typeof d.en !== 'string' || typeof d.category !== 'string') {
+        return res.status(400).json({ error: 'Invalid review result' });
+      }
+      const accept: ReviewDecision['accept'] = {};
+      for (const [lang, term] of Object.entries(d.accept ?? {})) {
+        if (isExtraListenerLang(lang) && typeof term === 'string') accept[lang] = term;
+      }
+      clean.push({ nl: d.nl, en: d.en, category: d.category, accept });
+    }
+    try {
+      const result = applyReview(csv, mtimeMs, clean);
+      reloadGlossary({ csv });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(409).json({ error: err instanceof Error ? err.message : 'Could not save the review' });
+    }
   });
 
   // Operator-only: one song's lyrics from AllSongs (server/lib/allsongs.ts) for sermon mode's

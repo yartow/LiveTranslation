@@ -59,6 +59,15 @@ export const LANGUAGE_COLUMNS: Record<ExtraListenerLang, string> = {
   'zh-TW': 'Chinese (Traditional)',
 };
 
+/** Optional column after Notitie: how far the row's Hindi/Tamil/Chinese terms have been checked. */
+export const STATUS_COLUMN = 'Status';
+export type TermStatus = 'ai-draft' | 'ai-reviewed' | 'checked';
+const TERM_STATUSES: ReadonlySet<string> = new Set(['ai-draft', 'ai-reviewed', 'checked']);
+export function parseTermStatus(raw: string | undefined): TermStatus | undefined {
+  const v = (raw ?? '').trim().toLowerCase();
+  return TERM_STATUSES.has(v) ? (v as TermStatus) : undefined;
+}
+
 /** The fixed term per listener language, as found in a row's language columns (empty cells are absent). */
 export type LanguageTerms = Partial<Record<ExtraListenerLang, string>>;
 
@@ -69,6 +78,8 @@ export interface GlossaryRow {
   note: string;
   /** Hindi/Tamil/Chinese terms from the CSV's language columns — see LANGUAGE_COLUMNS. */
   lang?: LanguageTerms;
+  /** Review state of the language terms (the Status column); absent = not marked. */
+  status?: TermStatus;
 }
 
 export interface ParsedGlossary {
@@ -88,6 +99,8 @@ export interface ParsedGlossary {
   languageColumns: ExtraListenerLang[];
   /** How many of the kept rows have a term in each language column. */
   languageCounts: Partial<Record<ExtraListenerLang, number>>;
+  /** Kept rows that carry language terms, per review state (rows with terms but no mark count as 'unmarked'). */
+  statusCounts: Record<TermStatus | 'unmarked', number>;
 }
 
 /**
@@ -118,11 +131,13 @@ function repairRow(fields: string[], width: number): string[] | null {
 }
 
 /** One CSV row as written, repaired where needed but not yet sanitised or checked. */
-export interface GlossaryRecord { nl: string; en: string; category: string; note: string; lang: LanguageTerms }
+export interface GlossaryRecord { nl: string; en: string; category: string; note: string; lang: LanguageTerms; status?: TermStatus }
 
 export interface ReadGlossary {
   records: GlossaryRecord[];
   languageColumns: ExtraListenerLang[];
+  /** True when the header has a Status column. */
+  hasStatusColumn: boolean;
   /** Data rows seen (before any were dropped). */
   totalRows: number;
   repairedRows: number;
@@ -139,7 +154,7 @@ export function readGlossaryRecords(text: string): ReadGlossary {
   const rows = parseCsv(text).filter(r => r.some(f => f.trim().length > 0));
   const warnings: string[] = [];
   if (rows.length === 0) {
-    return { records: [], languageColumns: [], totalRows: 0, repairedRows: 0, droppedRows: 0, warnings };
+    return { records: [], languageColumns: [], hasStatusColumn: false, totalRows: 0, repairedRows: 0, droppedRows: 0, warnings };
   }
 
   const header = rows[0].map(f => f.trim());
@@ -151,8 +166,14 @@ export function readGlossaryRecords(text: string): ReadGlossary {
   const width = standard ? header.length : EXPECTED_HEADER.length;
 
   const columnOf = new Map<ExtraListenerLang, number>();
+  let statusCol = -1;
   if (standard) {
     for (let i = EXPECTED_HEADER.length; i < header.length; i++) {
+      if (header[i] === STATUS_COLUMN) {
+        if (statusCol === -1) statusCol = i;
+        else warnings.push(`Duplicate CSV column '${header[i]}' — only the first is used.`);
+        continue;
+      }
       const lang = EXTRA_LISTENER_LANGUAGES.find(l => LANGUAGE_COLUMNS[l] === header[i]);
       if (!lang) warnings.push(`Unknown CSV column '${header[i]}' is ignored.`);
       else if (columnOf.has(lang)) warnings.push(`Duplicate CSV column '${header[i]}' — only the first is used.`);
@@ -187,12 +208,14 @@ export function readGlossaryRecords(text: string): ReadGlossary {
 
     const lang: LanguageTerms = {};
     columnOf.forEach((col, l) => { if (fields[col]?.trim()) lang[l] = fields[col]; });
-    records.push({ nl: fields[0], en: fields[1], category: fields[2].trim(), note: fields[3], lang });
+    const status = statusCol >= 0 ? parseTermStatus(fields[statusCol]) : undefined;
+    records.push({ nl: fields[0], en: fields[1], category: fields[2].trim(), note: fields[3], lang, ...(status ? { status } : {}) });
   }
 
   return {
     records,
     languageColumns: EXTRA_LISTENER_LANGUAGES.filter(l => columnOf.has(l)),
+    hasStatusColumn: statusCol >= 0,
     totalRows: dataRows.length,
     repairedRows,
     droppedRows,
@@ -200,7 +223,7 @@ export function readGlossaryRecords(text: string): ReadGlossary {
   };
 }
 
-interface RawRow { nl: string; en: string; category: string; note: string; lang?: LanguageTerms }
+interface RawRow { nl: string; en: string; category: string; note: string; lang?: LanguageTerms; status?: TermStatus }
 
 function resolveDuplicates(rows: RawRow[], warnings: string[]): { fixed: GlossaryRow[]; context: GlossaryRow[] } {
   const groups = new Map<string, RawRow[]>();
@@ -283,7 +306,10 @@ export function parseGlossaryCsv(text: string): ParsedGlossary {
       if (clean) lang[l] = clean;
     }
 
-    raw.push(Object.keys(lang).length > 0 ? { nl, en, category: rec.category, note, lang } : { nl, en, category: rec.category, note });
+    const row: RawRow = { nl, en, category: rec.category, note };
+    if (Object.keys(lang).length > 0) row.lang = lang;
+    if (rec.status) row.status = rec.status;
+    raw.push(row);
   }
 
   const { fixed, context } = resolveDuplicates(raw, warnings);
@@ -295,9 +321,15 @@ export function parseGlossaryCsv(text: string): ParsedGlossary {
     languageCounts[l] = fixedAll.filter(r => r.lang?.[l]).length;
   }
 
+  const statusCounts: ParsedGlossary['statusCounts'] = { 'ai-draft': 0, 'ai-reviewed': 0, checked: 0, unmarked: 0 };
+  for (const r of fixedAll) {
+    if (!r.lang) continue;
+    statusCounts[r.status ?? 'unmarked']++;
+  }
+
   return {
     fixed, fixedAll, context, totalRows: read.totalRows, repairedRows: read.repairedRows, droppedRows, warnings,
-    languageColumns: read.languageColumns, languageCounts,
+    languageColumns: read.languageColumns, languageCounts, statusCounts,
   };
 }
 

@@ -28,7 +28,7 @@ export interface AddGlossaryInput {
 }
 
 export type AddGlossaryResult =
-  | { ok: true; glossaryRowAdded: boolean; correctionAdded: boolean }
+  | { ok: true; glossaryRowAdded: boolean; correctionAdded: boolean; row?: { nl: string; en: string; category: string } }
   | { ok: false; status: 400 | 409 | 500; error: string; existingEnglish?: string };
 
 function clean(raw: unknown, maxLen: number): string {
@@ -91,7 +91,7 @@ export function addToGlossary(input: AddGlossaryInput): AddGlossaryResult {
       }
     }
     resetAsrCorrectionsCache();
-    return { ok: true, glossaryRowAdded, correctionAdded };
+    return { ok: true, glossaryRowAdded, correctionAdded, ...(glossaryRowAdded ? { row: { nl: dutch, en: english, category } } : {}) };
   } catch (err) {
     console.error('Add to glossary failed:', err);
     return { ok: false, status: 500, error: err instanceof Error ? err.message : 'Could not write the glossary file' };
