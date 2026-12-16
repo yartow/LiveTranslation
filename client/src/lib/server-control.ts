@@ -25,17 +25,22 @@ export async function probeServer(timeoutMs = 2000, fetcher: typeof fetch = fetc
 export interface ServerProblem {
   what: string;
   steps: string[];
+  /** The server still answers, so it can be told to kill itself ("Force stop"). */
+  canForce?: boolean;
 }
 
-const forceQuit = (port: string) =>
-  `Still stuck? Open Terminal, paste this and press Return: lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill`;
+// A page cannot run a terminal command. A server that answers can kill itself (the Force stop button); a
+// frozen one is dealt with by the CTT.AY app (scripts/launch.sh), which asks before force quitting it.
+const FORCE_BUTTON = 'Still stuck? Press "Force stop".';
+const FORCE_BY_APP = 'Click the CTT.AY icon: it asks whether to force quit the frozen server and start a new one.';
 
 export function stopProblem(state: 'up' | 'silent', port: string): ServerProblem {
   return {
     what: state === 'up'
       ? `The server did not stop: it was asked to, but 20 seconds later it still answers on port ${port}.`
       : `The server has not fully stopped: port ${port} still accepts connections but gives no answer, so it may be frozen.`,
-    steps: ['Wait a minute, then press "Check again".', forceQuit(port), 'Details are in data/launcher.log in the app folder.'],
+    steps: ['Wait a minute, then press "Check again".', state === 'up' ? FORCE_BUTTON : FORCE_BY_APP, 'Details are in data/launcher.log in the app folder.'],
+    canForce: state === 'up',
   };
 }
 
@@ -45,10 +50,12 @@ export function restartProblem(state: ServerState, port: string): ServerProblem 
       ? 'The server stopped but did not come back within 90 seconds.'
       : `The server did not come back properly within 90 seconds (port ${port}).`,
     steps: [
-      state === 'down' ? 'Click the CTT.AY icon to start it, then reload this page.' : 'Reload this page. If it does not load, use the command below.',
-      ...(state === 'down' ? [] : [forceQuit(port)]),
+      state === 'down' ? 'Click the CTT.AY icon to start it, then reload this page.'
+        : state === 'up' ? 'Reload this page. If it does not load, press "Force stop", then click the CTT.AY icon.'
+        : FORCE_BY_APP,
       'If it fails again, see data/launcher.log in the app folder (a failed build is reported there).',
     ],
+    canForce: state === 'up',
   };
 }
 

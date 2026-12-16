@@ -23,6 +23,21 @@ URL="http://localhost:$PORT/"
 
 is_up() { /usr/bin/nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 
+# A frozen server still holds the port, so it would be opened as if it were fine. Only a request that times out
+# counts (curl exit 28), and only this app's own server is ever killed, after asking.
+if [ -z "${NO_OPEN:-}" ] && is_up; then
+  /usr/bin/curl -s -o /dev/null --max-time 8 "http://127.0.0.1:$PORT/api/alive?n=launcher"
+  if [ $? -eq 28 ]; then
+    PID="$(/usr/sbin/lsof -ti "tcp:$PORT" -sTCP:LISTEN | head -1)"
+    if [ -n "$PID" ] && ps -o command= -p "$PID" | grep -q 'dist/index\.js'; then
+      osascript -e 'display dialog "The CTT.AY server is not responding. Force quit it and start a new one?" with title "CTT.AY" buttons {"Cancel", "Force quit"} default button "Cancel" cancel button "Cancel" with icon caution' >/dev/null 2>&1 || exit 0
+      echo "launcher: force quit unresponsive server (pid $PID)" >>"$LOG"
+      kill -9 "$PID"
+      for _ in $(seq 1 50); do is_up || break; sleep 0.2; done
+    fi
+  fi
+fi
+
 if ! is_up; then
   # Build once, and again only when the source is newer than the build.
   if [ ! -f dist/index.js ] || [ -n "$(find client/src server shared package.json vite.config.ts -newer dist/index.js -type f 2>/dev/null | head -1)" ]; then

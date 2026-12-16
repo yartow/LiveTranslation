@@ -14,6 +14,7 @@ import { checkGlossaryAdherence, type GlossaryWarning } from './glossary-check';
 import { adjudicateScripture, type ReadingCandidate } from './scripture';
 import { Semaphore } from './semaphore';
 import { describeProviderError, type ProviderName } from './llm/provider-error';
+import { unescapeLineBreaks } from './allsongs';
 
 export type SermonTranslationProvider = 'openai' | 'claude' | 'ollama';
 
@@ -379,10 +380,11 @@ async function callModelDefault(systemPrompt: string, userMessage: string, opts:
   return callOpenAI(systemPrompt, userMessage, opts, signal);
 }
 
-function extractTranslation(raw: string): string {
+/** Exported for its test. A model asked for line breaks sometimes writes them escaped twice (lyrics), which reached the grid and phones as a literal "\n". */
+export function extractTranslation(raw: string): string {
   try {
     const parsed = JSON.parse(raw);
-    return typeof parsed.translation === 'string' ? parsed.translation : '';
+    return typeof parsed.translation === 'string' ? unescapeLineBreaks(parsed.translation) : '';
   } catch {
     return '';
   }
