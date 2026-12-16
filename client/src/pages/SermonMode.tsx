@@ -361,7 +361,8 @@ export default function SermonMode() {
   }, [isDark]);
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    // h-dvh = the visible height; the bottom padding keeps the last line and the pill clear of the screen edge.
+    <div className="flex flex-col h-dvh pb-8 bg-background">
       {/* Header block: top bar + toolbar + audio bar collapse together (Ctrl+3). The restore banner, the red
           mic alert and the toasts are deliberately OUTSIDE it, so they can never be hidden with it. */}
       <div className="shrink-0">

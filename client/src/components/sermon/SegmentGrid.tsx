@@ -95,6 +95,23 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     }
   }, [state.ids.length]);
 
+  // A translation arriving (or a row otherwise growing) pushes text below the fold without adding a row:
+  // while the view is following, follow that too.
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const searchOpenRef = search.openRef;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !rowsRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current && !el.contains(document.activeElement) && !searchOpenRef.current) {
+        el.scrollTo({ top: el.scrollHeight });
+      }
+    });
+    observer.observe(rowsRef.current);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [searchOpenRef]);
+
   const deleteBarShown = selected.size > 0 || !!state.lastDeleted;
 
   // Text size: the cells' heights are fixed in px, so tell them to re-measure (a font-size change alters
@@ -232,6 +249,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             No segments yet. Start recording, or use Add row to type one.
           </div>
         )}
+        <div ref={rowsRef}>
         {segments.map(segment => (
           <SegmentRow
             key={segment.id}
@@ -249,6 +267,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             onDelete={deleteRow}
           />
         ))}
+        </div>
       </div>
       {search.open && <SearchBar search={search} />}
       {pendingNew > 0 && (

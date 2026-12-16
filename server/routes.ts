@@ -809,7 +809,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ ok: true });
     res.once('finish', () => {
       shutdownMlxWorker();
-      setTimeout(() => process.exit(0), 150);
+      // "Force stop": for a server that was asked to stop and is still there. SIGKILL cannot be held up.
+      setTimeout(() => (req.body?.force === true ? process.kill(process.pid, 'SIGKILL') : process.exit(0)), 150);
     });
   });
 

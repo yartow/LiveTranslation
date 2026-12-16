@@ -1,5 +1,9 @@
 import { useState } from 'react';
 import LanguageSelector from '@/components/LanguageSelector';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -477,8 +481,12 @@ export function DebugPage({ settings, onUpdate }: SettingsPageProps) {
 
 type RestartPhase = 'idle' | 'confirm' | 'restarting' | 'confirm-stop' | 'stopping' | 'stopped' | 'failed';
 
-async function postServerCommand(path: '/api/restart' | '/api/stop', name: string): Promise<void> {
-  const res = await fetch(path, { method: 'POST', headers: { 'X-CTT-Restart': '1' } });
+async function postServerCommand(path: '/api/restart' | '/api/stop', name: string, body?: { force: boolean }): Promise<void> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'X-CTT-Restart': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body && JSON.stringify(body),
+  });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `${name} failed (${res.status})`);
@@ -559,6 +567,20 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
     else fail(stopProblem(state, serverPort()));
   };
 
+  const forceStop = async () => {
+    setPhase('stopping');
+    setStopElapsedMs(0);
+    setProblem(null);
+    try {
+      await postServerCommand('/api/stop', 'Stop', { force: true });
+    } catch (err) {
+      if (await probeServer() !== 'down') { fail(requestProblem('Stop', reasonOf(err))); return; }
+    }
+    const state = await waitForStop(setStopElapsedMs);
+    if (state === 'down') setPhase('stopped');
+    else fail(stopProblem(state, serverPort()));
+  };
+
   const checkAgain = async () => {
     const state = await probeServer();
     if (state === 'down') {
@@ -628,7 +650,29 @@ export function ServerPage({ isRecording }: SettingsPageProps) {
           <ol className="list-decimal pl-5 select-text break-words">
             {problem.steps.map(step => <li key={step}>{step}</li>)}
           </ol>
-          <Button variant="outline" size="sm" className="mt-2" onClick={checkAgain}>Check again</Button>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <Button variant="outline" size="sm" onClick={checkAgain}>Check again</Button>
+            {problem.canForce && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="destructive" size="sm" disabled={!!isRecording} data-testid="button-force-stop">Force stop</Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Force stop the server?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      The server is killed at once. Listener phones disconnect and anything it was still doing is lost.
+                      Rows on screen are autosaved. Click the CTT.AY icon to start it again.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={forceStop}>Force stop</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </div>
         </div>
       )}
     </div>

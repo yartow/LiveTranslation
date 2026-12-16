@@ -20,7 +20,11 @@ describe('server problems', () => {
   it('says what is wrong and what to do, with the port', () => {
     const problem = stopProblem('up', '3000');
     expect(problem.what).toContain('did not stop');
-    expect(problem.steps.join(' ')).toContain('lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill');
+    expect(problem.canForce).toBe(true);
+    expect(problem.steps.join(' ')).toContain('Force stop');
+    // a frozen server cannot be asked anything: the launcher app handles it
+    expect(stopProblem('silent', '3000').canForce).toBe(false);
+    expect(stopProblem('silent', '3000').steps.join(' ')).toContain('CTT.AY icon');
     expect(restartProblem('down', '3000').steps[0]).toContain('CTT.AY icon');
   });
 });
