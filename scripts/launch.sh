@@ -26,14 +26,26 @@ is_up() { /usr/bin/nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 # A frozen server still holds the port, so it would be opened as if it were fine. Only a request that times out
 # counts (curl exit 28), and only this app's own server is ever killed, after asking.
 if [ -z "${NO_OPEN:-}" ] && is_up; then
-  /usr/bin/curl -s -o /dev/null --max-time 8 "http://127.0.0.1:$PORT/api/alive?n=launcher"
-  if [ $? -eq 28 ]; then
+  # Probe twice, 10 s each, so a machine that is merely busy is not taken for a frozen server.
+  /usr/bin/curl -s -o /dev/null --max-time 10 "http://127.0.0.1:$PORT/api/alive?n=launcher"
+  RC=$?
+  if [ $RC -eq 28 ]; then
+    /usr/bin/curl -s -o /dev/null --max-time 10 "http://127.0.0.1:$PORT/api/alive?n=launcher"
+    RC=$?
+  fi
+  if [ $RC -eq 28 ]; then
     PID="$(/usr/sbin/lsof -ti "tcp:$PORT" -sTCP:LISTEN | head -1)"
     if [ -n "$PID" ] && ps -o command= -p "$PID" | grep -q 'dist/index\.js'; then
-      osascript -e 'display dialog "The CTT.AY server is not responding. Force quit it and start a new one?" with title "CTT.AY" buttons {"Cancel", "Force quit"} default button "Cancel" cancel button "Cancel" with icon caution' >/dev/null 2>&1 || exit 0
+      osascript -e 'display dialog "The CTT.AY server is not responding (it may only be busy). If a recording is running, it will be lost. Force quit it and start a new one?" with title "CTT.AY" buttons {"Cancel", "Force quit"} default button "Cancel" cancel button "Cancel" with icon caution' >/dev/null 2>&1 || exit 0
       echo "launcher: force quit unresponsive server (pid $PID)" >>"$LOG"
-      kill -9 "$PID"
+      # The MLX worker is a child of the server and would otherwise outlive it, holding the model in memory.
+      CHILDREN="$(/usr/bin/pgrep -P "$PID" 2>/dev/null || true)"
+      # SIGTERM first so the server can shut the worker down itself; SIGKILL only if it does not react.
+      kill -TERM "$PID" 2>/dev/null
+      for _ in $(seq 1 15); do is_up || break; sleep 0.2; done
+      is_up && kill -9 "$PID" 2>/dev/null
       for _ in $(seq 1 50); do is_up || break; sleep 0.2; done
+      for C in $CHILDREN; do kill -9 "$C" 2>/dev/null; done
     fi
   fi
 fi
