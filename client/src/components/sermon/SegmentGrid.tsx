@@ -244,29 +244,29 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             </button>
           </div>
         </div>
-        {segments.length === 0 && (
-          <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
-            No segments yet. Start recording, or use Add row to type one.
-          </div>
-        )}
         <div ref={rowsRef}>
-        {segments.map(segment => (
-          <SegmentRow
-            key={segment.id}
-            segment={segment}
-            dispatch={dispatch}
-            activeSegmentIdRef={activeSegmentIdRef}
-            onRefreshOne={onRefreshOne}
-            flushersRef={flushersRef}
-            onSelectText={onSelectText}
-            onEnterNext={handleEnterNext}
-            confidenceStore={confidenceStore}
-            onLyricsLink={onLyricsLink}
-            selected={selected.has(segment.id)}
-            onToggleSelect={toggleSelect}
-            onDelete={deleteRow}
-          />
-        ))}
+          {segments.length === 0 && (
+            <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
+              No segments yet. Start recording, or use Add row to type one.
+            </div>
+          )}
+          {segments.map(segment => (
+            <SegmentRow
+              key={segment.id}
+              segment={segment}
+              dispatch={dispatch}
+              activeSegmentIdRef={activeSegmentIdRef}
+              onRefreshOne={onRefreshOne}
+              flushersRef={flushersRef}
+              onSelectText={onSelectText}
+              onEnterNext={handleEnterNext}
+              confidenceStore={confidenceStore}
+              onLyricsLink={onLyricsLink}
+              selected={selected.has(segment.id)}
+              onToggleSelect={toggleSelect}
+              onDelete={deleteRow}
+            />
+          ))}
         </div>
       </div>
       {search.open && <SearchBar search={search} />}

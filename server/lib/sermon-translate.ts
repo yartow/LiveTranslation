@@ -384,7 +384,10 @@ async function callModelDefault(systemPrompt: string, userMessage: string, opts:
 export function extractTranslation(raw: string): string {
   try {
     const parsed = JSON.parse(raw);
-    return typeof parsed.translation === 'string' ? unescapeLineBreaks(parsed.translation) : '';
+    if (typeof parsed.translation !== 'string') return '';
+    // Only a reply with no real line break can have had them escaped twice; one that has some is left alone,
+    // so an ordinary backslash-n (a path, "\\name") is not turned into a break.
+    return parsed.translation.includes('\n') ? parsed.translation : unescapeLineBreaks(parsed.translation);
   } catch {
     return '';
   }
