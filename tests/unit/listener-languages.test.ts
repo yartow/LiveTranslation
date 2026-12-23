@@ -17,7 +17,7 @@ describe('client and server agree on the listener languages', () => {
 
   it('the config the operator page sends survives the hub\'s allowlist untouched', () => {
     const languages = normalizeListenerLanguages({
-      hi: { enabled: true, provider: 'openai', model: 'gpt-4o-mini' },
+      hi: { enabled: true, provider: 'openai', model: 'gpt-6-luna' },
       ta: { enabled: true, provider: 'claude', model: 'x' },
     });
     const sent = buildListenerConfig(languages, { baseUrl: 'http://localhost:11434', model: 'qwen3.6:latest' });
@@ -25,6 +25,12 @@ describe('client and server agree on the listener languages', () => {
     expect(received.enabled).toEqual(['hi', 'ta']);
     expect(received.models.ta?.provider).toBe('claude');
     expect(received.ollamaBaseUrl).toBe('http://localhost:11434');
+  });
+
+  it('replaces a retired OpenAI model the operator page still sends', () => {
+    const { models } = normalizeConfig({ models: { hi: { provider: 'openai', model: 'gpt-4o' }, ta: { provider: 'claude', model: 'gpt-4o' } } });
+    expect(models.hi?.model).toBe('gpt-6-luna');
+    expect(models.ta?.model).toBe('gpt-4o');
   });
 
   it('defaults to English only: nothing switched on', () => {
@@ -36,14 +42,14 @@ describe('normalizeListenerLanguages', () => {
   it('fills in everything and drops what it does not know', () => {
     const out = normalizeListenerLanguages({ hi: { enabled: true }, fr: { enabled: true }, ta: 'junk' });
     expect(Object.keys(out)).toEqual(['hi', 'ta', 'zh', 'zh-TW']);
-    expect(out.hi).toEqual({ enabled: true, provider: 'openai', model: 'gpt-4o-mini' });
+    expect(out.hi).toEqual({ enabled: true, provider: 'openai', model: 'gpt-6-luna' });
     expect(out.ta.enabled).toBe(false);
   });
 
   it('is applied to stored settings by sanitizeSettings', () => {
     const merged = { ...defaultSettings, listenerLanguages: { zh: { enabled: 'yes', provider: 'bogus', model: '' } } } as never;
     const clean = sanitizeSettings(merged, defaultSettings);
-    expect(clean.listenerLanguages.zh).toEqual({ enabled: false, provider: 'openai', model: 'gpt-4o-mini' });
+    expect(clean.listenerLanguages.zh).toEqual({ enabled: false, provider: 'openai', model: 'gpt-6-luna' });
     expect(clean.listenerLanguages.hi.enabled).toBe(false);
   });
 });

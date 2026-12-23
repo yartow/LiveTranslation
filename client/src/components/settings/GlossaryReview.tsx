@@ -84,7 +84,7 @@ export default function GlossaryReview({ csv, disabled, onChanged }: { csv: stri
         <p className="text-sm font-medium">Review AI-drafted Hindi / Tamil / Chinese terms</p>
         <p className="text-xs text-muted-foreground">
           Terms added with "Add to glossary" are drafted by a small model and marked <em>AI draft</em>. A stronger model
-          ({info?.model ?? 'gpt-4o'}) checks them and proposes changes; you decide on each. "AI-reviewed" is a second opinion,
+          ({info?.model ?? 'gpt-6.1-terra'}) checks them and proposes changes; you decide on each. "AI-reviewed" is a second opinion,
           not proof — a native reader still has the last word.
         </p>
       </div>

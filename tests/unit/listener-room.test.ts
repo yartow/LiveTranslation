@@ -307,11 +307,11 @@ describe('ListenerRoom — translating for the phones that read a language', () 
 
   it('uses the operator\'s per-language provider and model, and re-translates what phones read when the model changes', async () => {
     const { operator, addPhone, calls, flush } = setup();
-    operator({ type: 'config', enabled: ['ta'], models: { ta: { provider: 'openai', model: 'gpt-4o-mini' } } });
+    operator({ type: 'config', enabled: ['ta'], models: { ta: { provider: 'openai', model: 'gpt-6.1-terra' } } });
     operator({ type: 'sync', lines: [line('a', 0, 'Grace')] });
     const ta = addPhone('ta1', 'ta');
     await flush();
-    expect(calls[0].model).toEqual({ provider: 'openai', model: 'gpt-4o-mini' });
+    expect(calls[0].model).toEqual({ provider: 'openai', model: 'gpt-6.1-terra' });
 
     operator({ type: 'config', enabled: ['ta'], models: { ta: { provider: 'claude', model: 'x' } } });
     await flush();

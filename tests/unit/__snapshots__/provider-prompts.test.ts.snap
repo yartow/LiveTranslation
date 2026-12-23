@@ -353,7 +353,8 @@ Your tasks:
       "role": "user",
     },
   ],
-  "model": "gpt-4o-mini",
+  "model": "gpt-6-luna",
+  "reasoning_effort": "none",
   "response_format": {
     "type": "json_object",
   },
@@ -387,7 +388,8 @@ Your tasks:
       "role": "user",
     },
   ],
-  "model": "gpt-4o-mini",
+  "model": "gpt-6-luna",
+  "reasoning_effort": "none",
   "response_format": {
     "type": "json_object",
   },
@@ -430,7 +432,8 @@ CORRECTION RULES:
       "role": "user",
     },
   ],
-  "model": "gpt-4o-mini",
+  "model": "gpt-6-luna",
+  "reasoning_effort": "none",
   "response_format": {
     "type": "json_object",
   },
@@ -478,7 +481,8 @@ CORRECTION RULES — apply all of them aggressively:
       "role": "user",
     },
   ],
-  "model": "gpt-4o-mini",
+  "model": "gpt-6-luna",
+  "reasoning_effort": "none",
   "response_format": {
     "type": "json_object",
   },

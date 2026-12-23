@@ -15,6 +15,7 @@ import { adjudicateScripture, type ReadingCandidate } from './scripture';
 import { Semaphore } from './semaphore';
 import { describeProviderError, type ProviderName } from './llm/provider-error';
 import { unescapeLineBreaks } from './allsongs';
+import { OPENAI_TEXT_MODEL, openAiTuning, replaceRetiredModel } from '../../shared/openai-models';
 
 export type SermonTranslationProvider = 'openai' | 'claude' | 'ollama';
 
@@ -170,7 +171,7 @@ const BACK_TRANSLATION_MIN_WORDS = 5;
 const BACK_TRANSLATION_SYSTEM = 'Translate the English text between <TEKST> tags into Dutch. Translate literally and completely; never add, drop or explain anything. Reply with exactly {"translation": "..."} — a single JSON object, no explanation, no markdown fencing.';
 
 const DEFAULT_MODELS: Record<SermonTranslationProvider, string> = {
-  openai: 'gpt-4o-mini',
+  openai: OPENAI_TEXT_MODEL,
   claude: ANTHROPIC_MODEL,
   ollama: DEFAULT_OLLAMA_MODEL,
 };
@@ -178,7 +179,7 @@ const DEFAULT_MODELS: Record<SermonTranslationProvider, string> = {
 export function modelLabel(opts: Pick<TranslateOptions, 'translationProvider' | 'model' | 'ollamaModel'>): string {
   if (opts.translationProvider === 'ollama') return opts.ollamaModel || DEFAULT_MODELS.ollama;
   if (opts.translationProvider === 'claude') return DEFAULT_MODELS.claude;
-  return opts.model || DEFAULT_MODELS.openai;
+  return replaceRetiredModel(opts.model || DEFAULT_MODELS.openai);
 }
 
 /** Translates each item independently (own semaphore slot, own timeout); never throws — failures become {status:'error'} entries. */
@@ -396,13 +397,13 @@ export function extractTranslation(raw: string): string {
 async function callOpenAI(systemPrompt: string, userMessage: string, opts: TranslateOptions, signal: AbortSignal): Promise<string> {
   const response = await openaiClient(opts.openaiApiKey).chat.completions.create(
     {
-      model: opts.model || 'gpt-4o-mini',
+      model: replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.2,
+      ...openAiTuning(replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL), 0.2),
     },
     { signal },
   );

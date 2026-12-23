@@ -301,7 +301,7 @@ In the app, click the gear icon at the top right to open the settings. Check:
 - **General > Microphone:** choose the microphone you use. If you leave it on *System default*,
   the app records from whichever microphone the computer picks at that moment, which is not
   always the right one.
-- **Sermon mode > Translation:** choose who translates: *OpenAI GPT-4o-mini* or *Claude Haiku*.
+- **Sermon mode > Translation:** choose who translates: *OpenAI* or *Claude Haiku*.
 
 The settings are kept in the browser. You only need to do this once.
 

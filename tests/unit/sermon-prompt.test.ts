@@ -96,7 +96,7 @@ describe('buildSystemPrompt — stable prefix / caching', () => {
   it('instructs the model to render natural English punctuation even when the source is sparsely punctuated', () => {
     const prompt = buildSystemPrompt('en', getGlossaryContext(undefined));
     expect(prompt.toLowerCase()).toContain('punctuat');
-    expect(prompt).toContain('Never clean up, rephrase, shorten, complete, or fix the source sentence');
+    expect(prompt).toContain('never add, summarise, explain or drop content');
   });
 
   it('differs when the glossary differs', () => {
@@ -309,5 +309,14 @@ describe('terminology fix in the user message', () => {
     const msg = buildUserMessage({ before: [], target: 'Hij is de Heiland.', after: [], terminologyFix: [{ term: 'Heiland', expected: 'Savior' }] });
     expect(msg).toContain('"Savior" for "Heiland"');
     expect(msg.indexOf('</TERMINOLOGIE_CORRECTIE>')).toBeLessThan(msg.indexOf('<TE_VERTALEN>'));
+  });
+});
+
+describe('buildSystemPrompt target language', () => {
+  it('asks for the target language, not English, in the style rules', () => {
+    const prompt = buildSystemPrompt('de', getGlossaryContext(undefined));
+    expect(prompt).toContain('Write the German a native German-speaking preacher');
+    expect(prompt).not.toContain('English a native');
+    expect(prompt).not.toContain('Let me see');
   });
 });

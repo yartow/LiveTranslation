@@ -4,7 +4,7 @@ import { correctAndTranslateWithClaude, correctTranscriptWithClaude } from './an
 import { correctAndTranslateWithOllama, correctTranscriptWithOllama, DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL } from './ollama';
 import { transcribeWithMlxDetailed, type MlxDiag } from './mlx-whisper';
 import { selectLowConfidenceWords, type UncertainWord } from './low-confidence';
-import { isAsrArtifact, stripAsrArtifacts } from './asr-artifacts';
+import { isAsrArtifact, stripAsrArtifacts, stripDoubtfulThanks } from './asr-artifacts';
 import { applyLearnedCorrections, effectiveGlossary, parsePriorityLines } from './asr-corrections';
 import { transcribeGuarded, wavDurationSecs } from './whisper-guard';
 import { tmpdir } from 'os';
@@ -479,9 +479,14 @@ async function transcribeChunk(
   return { rawText: guarded.text };
 }
 
+function containsWord(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
 // Filters Whisper's output before any LLM sees it. Returns the text to carry
 // on with, or null when nothing real is left (the caller then marks the chunk empty).
-function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: number, archive: ChunkArchive): string | null {
+function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: number, archive: ChunkArchive, uncertainWords?: UncertainWord[]): string | null {
   // Whisper caption hallucination ("MUZIEK", "***", foreign-script
   // garbage) during silence/noise — see server/lib/asr-artifacts.ts's
   // header comment for why this can't be caught via no_speech_prob.
@@ -496,7 +501,7 @@ function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: num
   // Partial artifacts mixed into real speech ("[Muziek] Goedemorgen",
   // trailing "Ondertiteling door …", decoder loops) — isAsrArtifact above
   // only catches a chunk that is ENTIRELY an artifact.
-  const strippedText = stripAsrArtifacts(rawText, session.sourceLanguage);
+  const strippedText = stripDoubtfulThanks(stripAsrArtifacts(rawText, session.sourceLanguage), uncertainWords);
   if (!strippedText) {
     sendDebug(session, `Chunk #${chunkIndex}: discarded — nothing left after artifact stripping ("${rawText.slice(0, 40)}")`);
     return null;
@@ -537,7 +542,7 @@ async function correctSermonChunk(session: ChunkSession, rawText: string, chunkI
         effectiveGlossary(session.glossary, session.glossaryPriority) || undefined, session.previousTranscript || undefined, signal, session.sourceLanguage,
       )).correctedText;
     }
-    sendDebug(session, `Chunk #${chunkIndex}: correcting via GPT-4o-mini…`);
+    sendDebug(session, `Chunk #${chunkIndex}: correcting via OpenAI…`);
     return (await correctTranscript(
       rawText, session.targetLanguage, session.openaiApiKey || undefined,
       effectiveGlossary(session.glossary, session.glossaryPriority) || undefined, session.previousTranscript || undefined, signal, session.sourceLanguage,
@@ -584,7 +589,7 @@ async function translateChunk(
       signal,
     );
   }
-  sendDebug(session, `Chunk #${chunkIndex}: sending to GPT-4o-mini (→ ${session.targetLanguage})…`);
+  sendDebug(session, `Chunk #${chunkIndex}: sending to OpenAI (→ ${session.targetLanguage})…`);
   return correctAndTranslateText(
     rawText,
     session.targetLanguage,
@@ -651,7 +656,7 @@ async function processChunkInner(
       return deliverEmpty(session, chunkIndex);
     }
 
-    const rawText = cleanTranscript(session, whisperText, chunkIndex, archive);
+    const rawText = cleanTranscript(session, whisperText, chunkIndex, archive, uncertainWords);
     if (rawText === null) return deliverEmpty(session, chunkIndex);
 
     sendDebug(session, `Chunk #${chunkIndex}: Whisper → "${rawText.slice(0, 60)}${rawText.length > 60 ? '…' : ''}"`);
@@ -684,7 +689,8 @@ async function processChunkInner(
     sendDebug(session, `Chunk #${chunkIndex}: ✓ done`);
     session.pendingResults.set(chunkIndex, {
       correctedText, translatedText,
-      lowWords: selectLowConfidenceWords(uncertainWords),
+      // Not a word that was filtered out above: the page would flag it wherever it is said later.
+      lowWords: selectLowConfidenceWords(uncertainWords).filter(w => containsWord(rawText, w)),
       // A chunk finished early can wait behind a slower earlier one — record when it actually left.
       onDelivered: archive.dir ? () => { archive.record.deliveredAt = new Date().toISOString(); void archive.write(); } : undefined,
     });

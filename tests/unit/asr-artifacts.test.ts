@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isAsrArtifact, stripAsrArtifacts } from '../../server/lib/asr-artifacts.js';
+import { isAsrArtifact, stripAsrArtifacts, stripDoubtfulThanks } from '../../server/lib/asr-artifacts.js';
 
 describe('isAsrArtifact', () => {
   it('treats an empty/whitespace-only string as not-an-artifact (handled by the caller\'s own empty check)', () => {
@@ -142,5 +142,26 @@ describe('stripAsrArtifacts', () => {
     it('still returns empty for an ellipsis-only chunk', () => {
       expect(stripAsrArtifacts('...', 'nl')).toBe('');
     });
+  });
+});
+
+describe('stripDoubtfulThanks', () => {
+  const text = 'Ik zal het voorlezen. Dank je wel.';
+  it('removes a closing thank-you Whisper was unsure about', () => {
+    expect(stripDoubtfulThanks(text, [{ word: 'Dank', p: 0.2, last: true }])).toBe('Ik zal het voorlezen.');
+  });
+  it('keeps it when Whisper was sure', () => {
+    expect(stripDoubtfulThanks(text, [])).toBe(text);
+  });
+  it('keeps a confident thank-you when only an earlier "dank" was doubtful', () => {
+    const s = 'Wij brengen God dank voor zijn genade. Dank u wel.';
+    expect(stripDoubtfulThanks(s, [{ word: 'dank', p: 0.3 }])).toBe(s);
+  });
+  it('keeps it when the doubt is only above the threshold', () => {
+    expect(stripDoubtfulThanks(text, [{ word: 'Dank', p: 0.5, last: true }])).toBe(text);
+  });
+  it('keeps thanks that are part of a sentence', () => {
+    const s = 'Ik wil u dank u wel';
+    expect(stripDoubtfulThanks(s, [{ word: 'dank', p: 0.2, last: true }])).toBe(s);
   });
 });

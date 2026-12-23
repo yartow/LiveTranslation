@@ -131,7 +131,7 @@ A CSV of fixed Dutch → English terms (and an optional markdown file of context
 
 - **Real-time transcription** — Captures spoken audio via the browser microphone and converts it to text using OpenAI Whisper (paid, high accuracy) or the free Browser Speech API.
 - **On-device transcription** — Optional local Whisper via Transformers.js (tiny / small / medium models). Downloads once, runs entirely offline thereafter.
-- **Automatic translation** — Translates each transcribed chunk into your chosen language using OpenAI GPT-4o-mini or Claude. Can also run translation-free (transcription only).
+- **Automatic translation** — Translates each transcribed chunk into your chosen language using OpenAI (`gpt-6-luna`) or Claude. Can also run translation-free (transcription only).
 - **Live language switching** — Change the target language mid-recording; all accumulated text re-translates on the fly.
 - **Speaker detection** — Optionally identifies and labels different speakers.
 - **Retroactive correction** — Every 5 sentences, the AI reviews the full accumulated text for grammar and coherence.
@@ -230,7 +230,7 @@ All API keys are entered in the in-app Settings (⚙︎ icon). Keys are stored o
 | **MLX Whisper** | Free (Apple Silicon only) | Local Whisper via mlx-whisper sidecar; fastest option on Mac |
 | **Local Whisper** | Free (after model download) | On-device Transformers.js inference |
 | **Browser Speech API** | Free | Transcription via the browser — Chrome/Edge only |
-| **OpenAI GPT-4o-mini** | ~$0.001/request | Fast translation + grammar correction |
+| **OpenAI `gpt-6-luna`** | under $0.001/request | Fast translation + grammar correction |
 | **Claude** | Free tier available | High-quality translation |
 | **Ollama (local)** | Free | Translation via a local Ollama model — fully offline |
 | **None** | Free | Raw transcription only, no translation or correction |
@@ -372,14 +372,14 @@ Browser
   ├── MediaRecorder  ──5 s chunks──►  WebSocket /ws/transcribe (max 10 MB)
   │     (Whisper path)                  ↓ ffmpeg (webm → mp3)
   │                                     ↓ OpenAI Whisper (transcription)
-  │                                     ↓ GPT-4o-mini / Claude (correct + translate)
+  │                                     ↓ gpt-6-luna / Claude (correct + translate)
   │                                     ↓ ordered delivery back to browser
   │
   ├── Transformers.js  ──on-device──►  Local Whisper (tiny / small / medium)
   │     (Local Whisper path)            ↓ text sent to POST /api/translate
   │
   └── SpeechRecognition API  ──final text──►  POST /api/translate
-        (Browser path, Chrome/Edge)            ↓ GPT-4o-mini / Claude
+        (Browser path, Chrome/Edge)            ↓ gpt-6-luna / Claude
                                                ↓ JSON response to browser
 ```
 
@@ -417,7 +417,7 @@ The regression suite tests specific bugs that have been fixed (chunk ordering, v
 | Routing | Wouter |
 | State | TanStack Query |
 | Transcription | OpenAI Whisper (chunk-based WS) · Transformers.js (local) · Browser SpeechRecognition |
-| Translation | OpenAI GPT-4o-mini · Claude (Anthropic) |
+| Translation | OpenAI gpt-6-luna · Claude (Anthropic) |
 | Audio processing | ffmpeg via fluent-ffmpeg |
 | Database | PostgreSQL via Drizzle ORM (Neon) |
 | Offline / PWA | IndexedDB (session history) · Web App Manifest |
@@ -427,13 +427,14 @@ The regression suite tests specific bugs that have been fixed (chunk ordering, v
 
 ## Estimated Cost
 
-With Whisper + GPT-4o-mini (both OpenAI):
+With Whisper + `gpt-6-luna` (both OpenAI):
 
-- **Whisper**: ~$0.006 per minute of audio
-- **GPT-4o-mini**: ~$0.001 per transcription chunk (very cheap)
-- **Total**: roughly $0.01–0.02 per 1-hour session
+- **Speech recognition** (`gpt-4o-transcribe`): ~$0.006 per minute of audio, so about $0.36 per hour
+- **`gpt-6-luna`** (correction + translation): $0.10 per million input tokens, $0.50 per million output tokens
 
-Claude pricing is similar. Local Whisper + None translation is completely free.
+Sermon mode's **Stats** dialog shows an estimate per service. Local MLX or Whisper with no translation is free.
+
+OpenAI shuts down `gpt-4o-transcribe` on 26 February 2027; the app still uses it for the OpenAI speech option.
 
 ## Export Options
 

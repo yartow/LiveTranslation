@@ -5,7 +5,10 @@
 //
 // Mirrored on the client in client/src/lib/listener-languages.ts (client and server share no code).
 
+import { replaceRetiredModel } from '../../shared/openai-models';
 import { isSafeGlossaryName } from './glossary-file';
+
+import { OPENAI_TEXT_MODEL } from '../../shared/openai-models';
 
 export const EXTRA_LISTENER_LANGUAGES = ['hi', 'ta', 'zh', 'zh-TW'] as const;
 export type ExtraListenerLang = (typeof EXTRA_LISTENER_LANGUAGES)[number];
@@ -18,7 +21,7 @@ export interface LanguageModelConfig {
   model: string;
 }
 
-export const DEFAULT_MODEL_CONFIG: LanguageModelConfig = { provider: 'openai', model: 'gpt-4o-mini' };
+export const DEFAULT_MODEL_CONFIG: LanguageModelConfig = { provider: 'openai', model: OPENAI_TEXT_MODEL };
 
 export interface ListenerTranslationConfig {
   /** Extra languages the operator offers. English is implicit. */
@@ -70,7 +73,7 @@ export function normalizeConfig(raw: unknown): ListenerTranslationConfig {
       const model = typeof entry.model === 'string' && entry.model.trim() && entry.model.length <= MAX_MODEL_LEN
         ? entry.model.trim()
         : DEFAULT_MODEL_CONFIG.model;
-      models[lang] = { provider, model };
+      models[lang] = { provider, model: provider === 'openai' ? replaceRetiredModel(model) : model };
     }
   }
 

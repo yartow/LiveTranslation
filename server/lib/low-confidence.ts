@@ -10,6 +10,8 @@ export interface UncertainWord {
   word: string;
   /** Whisper's probability for the word (0-1). */
   p: number;
+  /** This is the last time the word occurs in the chunk. */
+  last?: boolean;
 }
 
 export const LOW_CONFIDENCE_BELOW = 0.4;
@@ -22,8 +24,8 @@ export function parseUncertain(raw: unknown): UncertainWord[] {
   const out: UncertainWord[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const { word, p } = item as { word?: unknown; p?: unknown };
-    if (typeof word === 'string' && word.length > 0 && word.length <= 60 && typeof p === 'number' && p >= 0 && p <= 1) out.push({ word, p });
+    const { word, p, last } = item as { word?: unknown; p?: unknown; last?: unknown };
+    if (typeof word === 'string' && word.length > 0 && word.length <= 60 && typeof p === 'number' && p >= 0 && p <= 1) out.push(last === true ? { word, p, last } : { word, p });
   }
   return out.slice(0, 200);
 }

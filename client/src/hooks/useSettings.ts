@@ -3,6 +3,7 @@ import { EMPTY_SERVICE_CONTEXT, type ServiceContext } from '@/lib/sermon/service
 import { sanitizeSettings } from '@/lib/settings-validate';
 import { TEXT_SIZE_DEFAULT, type CollapsedColumn } from '@/lib/sermon/layout';
 import { DEFAULT_LISTENER_LANGUAGES, type ListenerLanguageSettings } from '@/lib/listener-languages';
+import { OPENAI_TEXT_MODEL } from '@shared/openai-models';
 
 export type TranscriptionProvider = 'whisper' | 'browser' | 'transformers' | 'mlx';
 export type TranslationProvider = 'openai' | 'claude' | 'ollama' | 'none';
@@ -152,7 +153,7 @@ export const defaultSettings: AppSettings = {
   sermonContextBefore: 2,
   sermonContextAfter: 1,
   sermonTranslationProvider: 'openai',
-  sermonModel: 'gpt-4o-mini',
+  sermonModel: OPENAI_TEXT_MODEL,
   sermonCorrectionProvider: 'openai',
   sermonAsrCorrection: true,
   sermonAutoTranslate: true,

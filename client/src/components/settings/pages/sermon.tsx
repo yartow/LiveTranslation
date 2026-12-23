@@ -68,7 +68,7 @@ function ProviderSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="openai">OpenAI GPT-4o-mini</SelectItem>
+        <SelectItem value="openai">OpenAI</SelectItem>
         <SelectItem value="claude">Claude Haiku</SelectItem>
         <SelectItem value="ollama">Ollama (local)</SelectItem>
       </SelectContent>
@@ -136,7 +136,7 @@ export function SermonTranslationPage({ settings, onUpdate }: SettingsPageProps)
             type="text"
             value={settings.sermonModel}
             onChange={(e) => onUpdate({ sermonModel: e.target.value })}
-            placeholder="gpt-4o-mini"
+            placeholder="gpt-6-luna"
             className="h-8 text-xs"
           />
         </SettingItem>
@@ -396,7 +396,7 @@ function ListenerLanguageSettingRow({ lang, value, onChange, ollamaModel }: {
               type="text"
               value={value.model}
               onChange={(e) => onChange({ ...value, model: e.target.value })}
-              placeholder="gpt-4o-mini"
+              placeholder="gpt-6-luna"
               className="h-8 text-xs"
               aria-label="OpenAI model"
               data-testid={`input-${itemId}-model`}

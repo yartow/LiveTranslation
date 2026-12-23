@@ -765,7 +765,7 @@ export default function Home() {
                 ? 'No translation'
                 : settings.translationProvider === 'claude'
                   ? 'Claude Haiku'
-                  : 'GPT-4o-mini'}
+                  : 'OpenAI'}
               {settings.theologicalGlossary && ' · Glossary active'}
             </p>
           </div>

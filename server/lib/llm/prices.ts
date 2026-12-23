@@ -2,7 +2,7 @@
 // 1 million tokens, typed in by hand: they are an ESTIMATE for the Stats dialog, not an invoice — the provider's
 // own usage page is the truth. Update PRICES_AS_OF with the table; a model not listed gets tokens but no cost.
 
-export const PRICES_AS_OF = '2026-12-01';
+export const PRICES_AS_OF = '2026-12-23';
 
 export interface ModelPrice {
   /** USD per 1M input tokens (text). */
@@ -19,6 +19,8 @@ export interface ModelPrice {
 
 /** Longest matching prefix wins, so dated snapshots ("gpt-4o-mini-2024-07-18") find their family. */
 const PRICES: Record<string, ModelPrice> = {
+  'gpt-6-luna': { input: 0.1, output: 0.5, cachedInput: 0.01 },
+  'gpt-6.1-terra': { input: 1, output: 5, cachedInput: 0.05 },
   'gpt-4o-mini-transcribe': { input: 1.25, output: 5, audioInput: 3 },
   'gpt-4o-transcribe': { input: 2.5, output: 10, audioInput: 6 },
   'gpt-4o-mini': { input: 0.15, output: 0.6, cachedInput: 0.075 },

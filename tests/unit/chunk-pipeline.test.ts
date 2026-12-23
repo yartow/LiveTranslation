@@ -242,9 +242,20 @@ describe('processChunk: Whisper input', () => {
     expect(args[6]).toBe('En zo verder.');
   });
 
+  it('MLX engine: a removed "Dank je wel" is not offered as a word to check', async () => {
+    m.transcribeWithMlxDetailed.mockResolvedValue({
+      text: 'Goedemorgen allemaal. Dank je wel.',
+      diag: { duration: 1, segments: [], uncovered: [] },
+      uncertain: [{ word: 'Dank', p: 0.2, last: true }, { word: 'allemaal', p: 0.3, last: true }],
+    });
+    const { session, sent } = makeSession({ engine: 'mlx' });
+    await processChunk(session, WAV, 0, true);
+    expect(sent.find(s => s.type === 'translation')).toMatchObject({ original: 'Goedemorgen allemaal.', lowWords: ['allemaal'] });
+  });
+
   it('MLX engine: forwards low-confidence words and records the attempt in the archive', async () => {
     m.transcribeWithMlxDetailed.mockResolvedValue({
-      text: 'Goedemorgen allemaal',
+      text: 'Goed morgen allemaal',
       diag: { duration: 1, segments: [], uncovered: [] },
       // most doubtful first; "Ja" is under the 4-letter minimum, 0.9 is above the threshold
       uncertain: [{ word: 'allemaal', p: 0.2 }, { word: 'Goed', p: 0.1 }, { word: 'Ja', p: 0.05 }, { word: 'morgen', p: 0.9 }],
@@ -257,9 +268,8 @@ describe('processChunk: Whisper input', () => {
       const record = JSON.parse(readFileSync(join(archiveDir, '0.json'), 'utf8'));
       expect(record).toMatchObject({
         chunkIndex: 0,
-        rawText: 'Goedemorgen allemaal',
-        strippedText: 'Goedemorgen allemaal',
-        correctedText: 'Goedemorgen allemaal.',
+        rawText: 'Goed morgen allemaal',
+        strippedText: 'Goed morgen allemaal',
         guardRetried: false,
       });
       expect(record.attempts).toHaveLength(1);
