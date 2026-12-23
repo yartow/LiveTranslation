@@ -217,6 +217,16 @@ export function stripAsrArtifacts(rawText: string, sourceLanguage?: string): str
   return text;
 }
 
+// "Dank u wel" / "Dank je wel" is what Whisper often makes up in the pause at the end of a chunk. A
+// preacher does say it too, so it is only removed when Whisper itself was unsure of the words (MLX
+// engine only: OpenAI gives no word probabilities).
+const TRAILING_THANKS_RE = /(^|[.!?…])\s*(?:dank\s+(?:u|je|jullie)\s+wel|bedankt)\s*[.!]*\s*$/i;
+
+export function stripDoubtfulThanks(text: string, doubtfulWords: string[]): string {
+  if (!doubtfulWords.some(w => /^(?:dank|bedankt)[.,!?]*$/i.test(w.trim()))) return text;
+  return text.replace(TRAILING_THANKS_RE, '$1').trim();
+}
+
 export function isAsrArtifact(rawText: string, sourceLanguage?: string): boolean {
   const trimmed = rawText.trim();
   if (!trimmed) return false; // handled separately by the existing empty-text path

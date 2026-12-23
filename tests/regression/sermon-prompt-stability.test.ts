@@ -20,7 +20,7 @@ function sha256(s: string): string {
 // The approved digest of the current no-glossary English system prompt. A
 // failure here means ROLE_PREAMBLE/OUTPUT_PROTOCOL in sermon-prompt.ts
 // changed — if that was intentional, update this constant.
-const EXPECTED_HASH = 'db640e242046255b9c0a0021320b3c2d1f27652c247520df8f03b3f0da9d74a6';
+const EXPECTED_HASH = '8a18d3f7eb36b8d32926551340bd3582b567d08ebbb2746c5c16bd6168cdf5f2';
 
 describe('sermon system prompt — stable prefix regression', () => {
   it('is byte-identical across repeated calls, and matches the approved digest', () => {

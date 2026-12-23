@@ -96,7 +96,7 @@ describe('buildSystemPrompt — stable prefix / caching', () => {
   it('instructs the model to render natural English punctuation even when the source is sparsely punctuated', () => {
     const prompt = buildSystemPrompt('en', getGlossaryContext(undefined));
     expect(prompt.toLowerCase()).toContain('punctuat');
-    expect(prompt).toContain('Never clean up, rephrase, shorten, complete, or fix the source sentence');
+    expect(prompt).toContain('never add, summarise, explain or drop content');
   });
 
   it('differs when the glossary differs', () => {

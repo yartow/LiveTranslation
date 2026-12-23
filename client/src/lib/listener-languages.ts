@@ -4,6 +4,8 @@
 // Mirrors server/lib/listener-lang.ts (client and server share no code). English is always available;
 // the others are translated on the server from the finished English, only while someone reads them.
 
+import { OPENAI_TEXT_MODEL, replaceRetiredModel } from '@shared/openai-models';
+
 export const EXTRA_LISTENER_LANGUAGES = ['hi', 'ta', 'zh', 'zh-TW'] as const;
 export type ExtraListenerLang = (typeof EXTRA_LISTENER_LANGUAGES)[number];
 export type ListenerLang = 'en' | ExtraListenerLang;
@@ -17,7 +19,7 @@ export interface ListenerLanguageSetting {
 }
 export type ListenerLanguageSettings = Record<ExtraListenerLang, ListenerLanguageSetting>;
 
-const DEFAULT_SETTING: ListenerLanguageSetting = { enabled: false, provider: 'openai', model: 'gpt-4o-mini' };
+const DEFAULT_SETTING: ListenerLanguageSetting = { enabled: false, provider: 'openai', model: OPENAI_TEXT_MODEL };
 
 export const DEFAULT_LISTENER_LANGUAGES: ListenerLanguageSettings = {
   hi: { ...DEFAULT_SETTING },
@@ -33,7 +35,7 @@ export function normalizeListenerLanguages(raw: unknown): ListenerLanguageSettin
   for (const lang of EXTRA_LISTENER_LANGUAGES) {
     const entry = source[lang] && typeof source[lang] === 'object' ? (source[lang] as Record<string, unknown>) : {};
     const provider = entry.provider === 'claude' || entry.provider === 'ollama' ? entry.provider : 'openai';
-    const model = typeof entry.model === 'string' && entry.model.trim() && entry.model.length <= 80 ? entry.model : DEFAULT_SETTING.model;
+    const model = typeof entry.model === 'string' && entry.model.trim() && entry.model.length <= 80 ? replaceRetiredModel(entry.model) : DEFAULT_SETTING.model;
     out[lang] = { enabled: entry.enabled === true, provider, model };
   }
   return out;

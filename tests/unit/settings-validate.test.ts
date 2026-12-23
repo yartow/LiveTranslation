@@ -100,7 +100,8 @@ describe('sanitizeSettings', () => {
     });
 
     it('sermonModel must be non-blank and at most 80 characters', () => {
-      expect(load({ sermonModel: 'gpt-4o' }).sermonModel).toBe('gpt-4o');
+      expect(load({ sermonModel: 'gpt-6.1-terra' }).sermonModel).toBe('gpt-6.1-terra');
+      expect(load({ sermonModel: 'gpt-4o-mini' }).sermonModel).toBe('gpt-6-luna');
       expect(load({ sermonModel: '   ' }).sermonModel).toBe(defaultSettings.sermonModel);
       expect(load({ sermonModel: 'm'.repeat(81) }).sermonModel).toBe(defaultSettings.sermonModel);
     });

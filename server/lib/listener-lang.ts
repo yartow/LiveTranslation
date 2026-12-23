@@ -7,6 +7,8 @@
 
 import { isSafeGlossaryName } from './glossary-file';
 
+import { OPENAI_TEXT_MODEL } from '../../shared/openai-models';
+
 export const EXTRA_LISTENER_LANGUAGES = ['hi', 'ta', 'zh', 'zh-TW'] as const;
 export type ExtraListenerLang = (typeof EXTRA_LISTENER_LANGUAGES)[number];
 export type ListenerLang = 'en' | ExtraListenerLang;
@@ -18,7 +20,7 @@ export interface LanguageModelConfig {
   model: string;
 }
 
-export const DEFAULT_MODEL_CONFIG: LanguageModelConfig = { provider: 'openai', model: 'gpt-4o-mini' };
+export const DEFAULT_MODEL_CONFIG: LanguageModelConfig = { provider: 'openai', model: OPENAI_TEXT_MODEL };
 
 export interface ListenerTranslationConfig {
   /** Extra languages the operator offers. English is implicit. */

@@ -266,7 +266,7 @@ describe('translateSegments — translation log (deps.log)', () => {
 
     expect(entries).toHaveLength(2);
     const a = entries.find(e => e.id === 'a')!;
-    expect(a).toMatchObject({ provider: 'openai', model: 'gpt-4o-mini', source: 'Genade zij u.', before: ['Voor.'], after: ['Na.'], translation: 'Grace.' });
+    expect(a).toMatchObject({ provider: 'openai', model: 'gpt-6-luna', source: 'Genade zij u.', before: ['Voor.'], after: ['Na.'], translation: 'Grace.' });
     expect(a.error).toBeUndefined();
     expect(typeof a.latencyMs).toBe('number');
     expect(new Date(a.at).toString()).not.toBe('Invalid Date');
@@ -294,7 +294,7 @@ describe('translateSegments — translation log (deps.log)', () => {
 
 describe('modelLabel', () => {
   it('names the model the provider will really use', () => {
-    expect(modelLabel({ translationProvider: 'openai' })).toBe('gpt-4o-mini');
+    expect(modelLabel({ translationProvider: 'openai' })).toBe('gpt-6-luna');
     expect(modelLabel({ translationProvider: 'openai', model: 'gpt-4o' })).toBe('gpt-4o');
     expect(modelLabel({ translationProvider: 'ollama', ollamaModel: 'qwen2.5:14b' })).toBe('qwen2.5:14b');
     expect(modelLabel({ translationProvider: 'claude', model: 'ignored' })).toBe('claude-haiku-4-5-20251001');

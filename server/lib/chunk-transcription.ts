@@ -4,7 +4,7 @@ import { correctAndTranslateWithClaude, correctTranscriptWithClaude } from './an
 import { correctAndTranslateWithOllama, correctTranscriptWithOllama, DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL } from './ollama';
 import { transcribeWithMlxDetailed, type MlxDiag } from './mlx-whisper';
 import { selectLowConfidenceWords, type UncertainWord } from './low-confidence';
-import { isAsrArtifact, stripAsrArtifacts } from './asr-artifacts';
+import { isAsrArtifact, stripAsrArtifacts, stripDoubtfulThanks } from './asr-artifacts';
 import { applyLearnedCorrections, effectiveGlossary, parsePriorityLines } from './asr-corrections';
 import { transcribeGuarded, wavDurationSecs } from './whisper-guard';
 import { tmpdir } from 'os';
@@ -481,7 +481,7 @@ async function transcribeChunk(
 
 // Filters Whisper's output before any LLM sees it. Returns the text to carry
 // on with, or null when nothing real is left (the caller then marks the chunk empty).
-function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: number, archive: ChunkArchive): string | null {
+function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: number, archive: ChunkArchive, doubtfulWords: string[] = []): string | null {
   // Whisper caption hallucination ("MUZIEK", "***", foreign-script
   // garbage) during silence/noise — see server/lib/asr-artifacts.ts's
   // header comment for why this can't be caught via no_speech_prob.
@@ -496,7 +496,7 @@ function cleanTranscript(session: ChunkSession, rawText: string, chunkIndex: num
   // Partial artifacts mixed into real speech ("[Muziek] Goedemorgen",
   // trailing "Ondertiteling door …", decoder loops) — isAsrArtifact above
   // only catches a chunk that is ENTIRELY an artifact.
-  const strippedText = stripAsrArtifacts(rawText, session.sourceLanguage);
+  const strippedText = stripDoubtfulThanks(stripAsrArtifacts(rawText, session.sourceLanguage), doubtfulWords);
   if (!strippedText) {
     sendDebug(session, `Chunk #${chunkIndex}: discarded — nothing left after artifact stripping ("${rawText.slice(0, 40)}")`);
     return null;
@@ -651,7 +651,7 @@ async function processChunkInner(
       return deliverEmpty(session, chunkIndex);
     }
 
-    const rawText = cleanTranscript(session, whisperText, chunkIndex, archive);
+    const rawText = cleanTranscript(session, whisperText, chunkIndex, archive, selectLowConfidenceWords(uncertainWords));
     if (rawText === null) return deliverEmpty(session, chunkIndex);
 
     sendDebug(session, `Chunk #${chunkIndex}: Whisper → "${rawText.slice(0, 60)}${rawText.length > 60 ? '…' : ''}"`);

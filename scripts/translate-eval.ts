@@ -5,7 +5,7 @@
 //   npm run eval:translate -- [fixture filter] --run openai --run claude --run ollama:qwen2.5:14b
 //        [--glossary-csv x.csv --prompt y.md] [--back] [--limit n] [--verbose] [--dry] [--echo]
 //
-//   --run provider[:model]   what to test (repeatable; default openai:gpt-4o-mini). Keys come from .env.
+//   --run provider[:model]   what to test (repeatable; default openai:gpt-6-luna). Keys come from .env.
 //   --glossary-csv/--prompt  glossary files (basenames in GLOSSARY_DIR); default = the server's defaults
 //   --back                   also run the back-translation check and report its score
 //   --limit n                only the first n items (a cheap trial)
@@ -17,7 +17,7 @@
 // match your English apart from punctuation/case, lines missing a required glossary term, call latency.
 // "recorded in service" scores the machine drafts you originally saw and then corrected: a run has to
 // beat that line to be an improvement. A live run makes one model call per line per --run (twice with
-// --back): a few hundred lines on gpt-4o-mini cost cents, but it is real API usage.
+// --back): a few hundred lines on gpt-6-luna cost cents, but it is real API usage.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -60,7 +60,7 @@ function parseArgs(argv: string[]): Args {
     else rest.push(t);
   }
   a.filter = rest[0];
-  if (!a.runs.length) a.runs.push({ provider: 'openai', model: 'gpt-4o-mini' });
+  if (!a.runs.length) a.runs.push({ provider: 'openai', model: 'gpt-6-luna' });
   return a;
 }
 

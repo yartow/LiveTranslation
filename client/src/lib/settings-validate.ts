@@ -7,6 +7,7 @@ import { normalizeServiceContext } from '@/lib/sermon/service-context';
 import { normalizeListenerLanguages } from '@/lib/listener-languages';
 import { clampTextSize, COLLAPSED_COLUMNS } from '@/lib/sermon/layout';
 import type { AppSettings } from '@/hooks/useSettings';
+import { replaceRetiredModel } from '@shared/openai-models';
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
@@ -64,6 +65,7 @@ export function sanitizeSettings(merged: AppSettings, defaults: AppSettings): Ap
   if (typeof s.sermonModel !== 'string' || !s.sermonModel.trim() || s.sermonModel.length > 80) {
     s.sermonModel = defaults.sermonModel;
   }
+  s.sermonModel = replaceRetiredModel(s.sermonModel);
   s.sermonAsrCorrection = boolOr(s.sermonAsrCorrection, defaults.sermonAsrCorrection);
   s.sermonAutoTranslate = boolOr(s.sermonAutoTranslate, defaults.sermonAutoTranslate);
   s.sermonSaveRecording = boolOr(s.sermonSaveRecording, defaults.sermonSaveRecording);

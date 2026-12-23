@@ -8,6 +8,7 @@ import { parseJsonResponse } from './llm/json';
 import { buildContextSection } from './llm/context';
 import { timeoutSignal } from './llm/timeout';
 import { meteredFetch } from './usage-meter';
+import { OPENAI_TEXT_MODEL, openAiTuning } from '../../shared/openai-models';
 
 const sharedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, fetch: meteredFetch('openai') });
 
@@ -146,7 +147,8 @@ export async function correctAndTranslateText(
 
   const response = await client(apiKey).chat.completions.create(
     {
-      model: 'gpt-4o-mini',
+      model: OPENAI_TEXT_MODEL,
+      ...openAiTuning(OPENAI_TEXT_MODEL),
       messages: [
         {
           role: 'system',
@@ -208,7 +210,8 @@ export async function retroactiveCorrection(
 
   const response = await client(apiKey).chat.completions.create(
     {
-      model: 'gpt-4o-mini',
+      model: OPENAI_TEXT_MODEL,
+      ...openAiTuning(OPENAI_TEXT_MODEL),
       messages: [
         {
           role: 'system',
@@ -284,7 +287,8 @@ export async function correctTranscript(
 
   const response = await client(apiKey).chat.completions.create(
     {
-      model: 'gpt-4o-mini',
+      model: OPENAI_TEXT_MODEL,
+      ...openAiTuning(OPENAI_TEXT_MODEL),
       messages: [
         {
           role: 'system',
@@ -350,7 +354,8 @@ Translation (${targetLanguageName}): "${translatedText}"`;
   }
 
   const response = await client(apiKey).chat.completions.create({
-    model: 'gpt-4o-mini',
+    model: OPENAI_TEXT_MODEL,
+    ...openAiTuning(OPENAI_TEXT_MODEL),
     messages: [
       {
         role: 'system',
