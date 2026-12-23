@@ -498,6 +498,9 @@ Output: a summary + recurring substitutions on stdout, the full list in `<sessio
 
 ## Translation / correction providers
 
+The sermon translator (`ROLE_PREAMBLE`, `sermon-prompt.ts`) asks for natural, native English that keeps everything said, not a
+word-for-word rendering of the Dutch.
+
 OpenAI text models live in `shared/openai-models.ts`: `gpt-6-luna` everywhere, `gpt-6.1-terra` for the glossary review.
 Spread `openAiTuning(model, temperature)` into every OpenAI chat request: GPT-5.x/6 reject a `temperature` other
 than 1 unless `reasoning_effort: 'none'` (and take `max_completion_tokens`, not `max_tokens`). Saved settings that

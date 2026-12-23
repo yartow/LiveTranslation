@@ -307,7 +307,7 @@ Klik in de app op het tandwiel rechtsboven om de instellingen te openen. Control
 - **General > Microphone:** kies de microfoon die je gebruikt. Laat je *System default*
   staan, dan neemt de app op met de microfoon die de computer op dat moment kiest, en dat is
   niet altijd de goede.
-- **Sermon mode > Translation:** kies wie vertaalt: *OpenAI GPT-4o-mini* of *Claude Haiku*.
+- **Sermon mode > Translation:** kies wie vertaalt: *OpenAI* of *Claude Haiku*.
 
 De instellingen worden bewaard in de browser. Je hoeft ze maar één keer te doen.
 
