@@ -18,6 +18,8 @@
 // WebSocket pipeline for 'openai'/'mlx', and the POST /api/transcribe REST
 // path in server/routes.ts) so neither engine is a gap in the defence.
 
+import { LOW_CONFIDENCE_BELOW, type UncertainWord } from './low-confidence';
+
 const LATIN_SCRIPT_LANGUAGES = new Set(['en', 'es', 'fr', 'de', 'nl', 'pt', 'it']);
 
 // Non-Latin script ranges Whisper is known to hallucinate into during
@@ -219,12 +221,16 @@ export function stripAsrArtifacts(rawText: string, sourceLanguage?: string): str
 
 // "Dank u wel" / "Dank je wel" is what Whisper often makes up in the pause at the end of a chunk. A
 // preacher does say it too, so it is only removed when Whisper itself was unsure of the words (MLX
-// engine only: OpenAI gives no word probabilities).
+// engine only: OpenAI gives no word probabilities). The doubt must be about the closing "dank" itself,
+// not about an earlier one in the same chunk.
 const TRAILING_THANKS_RE = /(^|[.!?…])\s*(?:dank\s+(?:u|je|jullie)\s+wel|bedankt)\s*[.!]*\s*$/i;
 
-export function stripDoubtfulThanks(text: string, doubtfulWords: string[]): string {
-  if (!doubtfulWords.some(w => /^(?:dank|bedankt)[.,!?]*$/i.test(w.trim()))) return text;
-  return text.replace(TRAILING_THANKS_RE, '$1').trim();
+export function stripDoubtfulThanks(text: string, uncertain: UncertainWord[] = []): string {
+  const match = TRAILING_THANKS_RE.exec(text);
+  if (!match) return text;
+  const closing = /bedankt/i.test(match[0]) ? 'bedankt' : 'dank';
+  const doubted = uncertain.some(u => u.last && u.p < LOW_CONFIDENCE_BELOW && u.word.toLowerCase() === closing);
+  return doubted ? text.replace(TRAILING_THANKS_RE, '$1').trim() : text;
 }
 
 export function isAsrArtifact(rawText: string, sourceLanguage?: string): boolean {

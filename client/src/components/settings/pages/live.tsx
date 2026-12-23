@@ -25,7 +25,7 @@ export function LiveTranslationPage({ settings, onUpdate }: SettingsPageProps) {
           <RadioOption
             value="openai"
             id="tr-openai"
-            title="OpenAI GPT-4o-mini"
+            title="OpenAI"
             tag="online"
             disabled={!hasOpenAIKey}
             description="Fast correction and translation."
@@ -96,7 +96,7 @@ export function LiveImprovePage({ settings, onUpdate }: SettingsPageProps) {
           <RadioOption
             value="openai"
             id="imp-openai"
-            title="OpenAI GPT-4o-mini"
+            title="OpenAI"
             disabled={!hasOpenAIKey}
             description="Fast correction."
             warning={!hasOpenAIKey && <Warning>Enter an OpenAI API key under API keys to enable.</Warning>}

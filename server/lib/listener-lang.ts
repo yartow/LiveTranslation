@@ -5,6 +5,7 @@
 //
 // Mirrored on the client in client/src/lib/listener-languages.ts (client and server share no code).
 
+import { replaceRetiredModel } from '../../shared/openai-models';
 import { isSafeGlossaryName } from './glossary-file';
 
 import { OPENAI_TEXT_MODEL } from '../../shared/openai-models';
@@ -72,7 +73,7 @@ export function normalizeConfig(raw: unknown): ListenerTranslationConfig {
       const model = typeof entry.model === 'string' && entry.model.trim() && entry.model.length <= MAX_MODEL_LEN
         ? entry.model.trim()
         : DEFAULT_MODEL_CONFIG.model;
-      models[lang] = { provider, model };
+      models[lang] = { provider, model: provider === 'openai' ? replaceRetiredModel(model) : model };
     }
   }
 

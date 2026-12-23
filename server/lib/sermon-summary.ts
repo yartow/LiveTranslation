@@ -14,7 +14,7 @@ import type { ProviderName } from './llm/provider-error';
 import { describeProviderError } from './llm/provider-error';
 import type { SermonTranslationProvider } from './sermon-translate';
 import { DEFAULT_SUMMARY_SIZE, type SummarySize } from '../../shared/summary-size';
-import { OPENAI_TEXT_MODEL, openAiTuning } from '../../shared/openai-models';
+import { OPENAI_TEXT_MODEL, openAiTuning, replaceRetiredModel } from '../../shared/openai-models';
 
 /** All selected transcripts together. A two-hour service is about 120 000 characters. */
 export const MAX_TRANSCRIPT_CHARS = 400_000;
@@ -234,7 +234,7 @@ export async function callSummaryModel(
     return response.choices[0]?.message?.content || '';
   }
   const response = await openaiClient(opts.openaiApiKey).chat.completions.create(
-    { model: opts.model || OPENAI_TEXT_MODEL, messages, max_completion_tokens: maxTokens, ...openAiTuning(opts.model || OPENAI_TEXT_MODEL, 0.2) },
+    { model: replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL), messages, max_completion_tokens: maxTokens, ...openAiTuning(replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL), 0.2) },
     { signal: abort },
   );
   if (response.choices[0]?.finish_reason === 'length') cutOff();

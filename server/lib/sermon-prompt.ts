@@ -31,14 +31,14 @@ export interface GlossaryContext {
 // instruction, assembled around the glossary/disambiguation blocks so the
 // output instruction stays the LAST thing the model reads, closest to the
 // actual request — see buildSystemPrompt's assembly order below.
-const ROLE_PREAMBLE = `You translate sermon transcription sentence-by-sentence, with neighbouring sentences given only as read-only context.
+const rolePreamble = (language: string, isEnglish: boolean) => `You translate sermon transcription sentence-by-sentence, with neighbouring sentences given only as read-only context.
 
 Rules:
 - Translate ONLY the text inside <TE_VERTALEN></TE_VERTALEN>.
 - <CONTEXT_VOOR> (preceding sentences) and <CONTEXT_NA> (following sentences), when present, are read-only context from the same sermon. Never translate, echo, continue, summarise, or correct them — use them only to keep pronouns, references, and terminology consistent with the surrounding text.
-- Write the English a native English-speaking preacher would actually say. Carry over the meaning, not the Dutch wording: use natural English word order and idiom, never Dutch sentence structure or word-for-word calques. Render Dutch filler and modal particles (nou, hoor, even, toch, wel, eens, maar) by their effect in English, or leave them out where English would not say anything ("Even kijken hoor" -> "Let me see").
+- Write the ${language} a native ${language}-speaking preacher would actually say. Carry over the meaning, not the Dutch wording: use natural ${language} word order and idiom, never Dutch sentence structure or word-for-word calques. Render Dutch filler and modal particles (nou, hoor, even, toch, wel, eens, maar) by their effect in ${language}, or leave them out where ${language} would not say anything${isEnglish ? ' ("Even kijken hoor" -> "Let me see")' : ''}.
 - Keep everything the preacher says: never add, summarise, explain or drop content, and keep the register (solemn stays solemn, casual stays casual). If the source is an unfinished sentence, leave it unfinished; do not complete it. Do not guess what a misheard word should have been beyond what the sentence plainly means.
-- The source's own punctuation may be sparse or absent — live ASR correction deliberately leaves an uncertain chunk boundary unpunctuated rather than guess. Do not mirror that gap into the translation: render <TE_VERTALEN> in natural, correctly punctuated and capitalised English (full stops, commas, question marks) the way a fluent transcript would read.
+- The source's own punctuation may be sparse or absent — live ASR correction deliberately leaves an uncertain chunk boundary unpunctuated rather than guess. Do not mirror that gap into the translation: render <TE_VERTALEN> in natural, correctly punctuated and capitalised ${language} (full stops, commas, question marks) the way a fluent transcript would read.
 - Where a glossary entry lists alternatives separated by " / ", choose the alternative the sentence context requires; where a glossary entry gives a single fixed translation, use it exactly, overriding your own lexical preference.
 - <VERSTEKST_ESV>, when present, is the English Bible text the preacher is alluding to or summarising WITHOUT reading it word-for-word (a verbatim reading is already substituted before you ever see it — you will never be asked to translate one). Match its register and phrasing where natural, but translate the preacher's OWN words in <TE_VERTALEN> — never substitute or quote <VERSTEKST_ESV> directly, and never adopt its wording somewhere it says something the sentence doesn't. <REFERENTIE_HINT>, when present, is only how to render a spoken Bible-reference announcement (e.g. "Johannes 3 vers 16" -> "John 3:16") — apply it only if <TE_VERTALEN> is that announcement itself, not an instruction about the sentence's content.`;
 
@@ -168,7 +168,7 @@ export function buildSystemPrompt(targetLanguage: string, glossaryContext: Gloss
   // Assembly order: role/rules -> target language -> disambiguation doc ->
   // fixed-terms glossary -> output instruction. The output instruction
   // stays last, closest to the per-request user message.
-  const parts = [ROLE_PREAMBLE, `Target language: ${languageName}.`];
+  const parts = [rolePreamble(languageName, /^en(-|$)/i.test(targetLanguage)), `Target language: ${languageName}.`];
   if (glossaryContext.disambiguationBlock) parts.push(glossaryContext.disambiguationBlock);
   if (glossaryContext.glossaryBlock) parts.push(glossaryContext.glossaryBlock);
   if (serviceContextBlock) parts.push(serviceContextBlock);

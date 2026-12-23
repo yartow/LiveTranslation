@@ -15,7 +15,7 @@ import { adjudicateScripture, type ReadingCandidate } from './scripture';
 import { Semaphore } from './semaphore';
 import { describeProviderError, type ProviderName } from './llm/provider-error';
 import { unescapeLineBreaks } from './allsongs';
-import { OPENAI_TEXT_MODEL, openAiTuning } from '../../shared/openai-models';
+import { OPENAI_TEXT_MODEL, openAiTuning, replaceRetiredModel } from '../../shared/openai-models';
 
 export type SermonTranslationProvider = 'openai' | 'claude' | 'ollama';
 
@@ -179,7 +179,7 @@ const DEFAULT_MODELS: Record<SermonTranslationProvider, string> = {
 export function modelLabel(opts: Pick<TranslateOptions, 'translationProvider' | 'model' | 'ollamaModel'>): string {
   if (opts.translationProvider === 'ollama') return opts.ollamaModel || DEFAULT_MODELS.ollama;
   if (opts.translationProvider === 'claude') return DEFAULT_MODELS.claude;
-  return opts.model || DEFAULT_MODELS.openai;
+  return replaceRetiredModel(opts.model || DEFAULT_MODELS.openai);
 }
 
 /** Translates each item independently (own semaphore slot, own timeout); never throws — failures become {status:'error'} entries. */
@@ -397,13 +397,13 @@ export function extractTranslation(raw: string): string {
 async function callOpenAI(systemPrompt: string, userMessage: string, opts: TranslateOptions, signal: AbortSignal): Promise<string> {
   const response = await openaiClient(opts.openaiApiKey).chat.completions.create(
     {
-      model: opts.model || OPENAI_TEXT_MODEL,
+      model: replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL),
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage },
       ],
       response_format: { type: 'json_object' },
-      ...openAiTuning(opts.model || OPENAI_TEXT_MODEL, 0.2),
+      ...openAiTuning(replaceRetiredModel(opts.model || OPENAI_TEXT_MODEL), 0.2),
     },
     { signal },
   );

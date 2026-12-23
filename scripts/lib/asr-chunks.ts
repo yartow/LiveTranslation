@@ -118,7 +118,7 @@ export interface TranscribeOptions {
 export async function transcribePlannedChunks(samples: Float32Array, chunks: Chunk[], o: TranscribeOptions): Promise<ChunkResult[]> {
   const { transcribeWithMlxDetailed } = await import('../../server/lib/mlx-whisper');
   const { buildWhisperPrompt } = await import('../../server/lib/openai');
-  const { isAsrArtifact, stripAsrArtifacts } = await import('../../server/lib/asr-artifacts');
+  const { isAsrArtifact, stripAsrArtifacts, stripDoubtfulThanks } = await import('../../server/lib/asr-artifacts');
   const { transcribeGuarded } = await import('../../server/lib/whisper-guard');
 
   const out: ChunkResult[] = [];
@@ -135,10 +135,12 @@ export async function transcribePlannedChunks(samples: Float32Array, chunks: Chu
     writeFileSync(path, wavBuffer(samples.subarray(chunk.start, chunk.end)));
     const prompt = buildWhisperPrompt(o.glossaryText, undefined, o.context ? prev || undefined : undefined, o.language, o.glossaryTerms);
     const diags: ChunkResult['diags'] = [];
+    const uncertainByText = new Map<string, Awaited<ReturnType<typeof transcribeWithMlxDetailed>>['uncertain']>();
     const guarded = await transcribeGuarded(
       async (usePrompt) => {
         const res = await transcribeWithMlxDetailed(path, o.language, usePrompt ? prompt : undefined, undefined, o.opts);
         diags.push({ usePrompt, diag: res.diag });
+        uncertainByText.set(res.text, res.uncertain);
         return res.text;
       },
       o.guard && !!prompt, (chunk.end - chunk.start) / RATE,
@@ -146,7 +148,7 @@ export async function transcribePlannedChunks(samples: Float32Array, chunks: Chu
     rmSync(path, { force: true });
     const raw = guarded.text.trim();
     // Same order as server/lib/chunk-transcription.ts
-    const cleaned = !raw || isAsrArtifact(raw, o.language) ? '' : stripAsrArtifacts(raw, o.language);
+    const cleaned = !raw || isAsrArtifact(raw, o.language) ? '' : stripDoubtfulThanks(stripAsrArtifacts(raw, o.language), uncertainByText.get(guarded.text));
     if (cleaned) prev = (prev + ' ' + cleaned).slice(-300);
     const result: ChunkResult = { chunk, prompt, raw, cleaned, guardRetried: guarded.retried, diags };
     out.push(result);

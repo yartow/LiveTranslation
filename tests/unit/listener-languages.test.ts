@@ -27,6 +27,12 @@ describe('client and server agree on the listener languages', () => {
     expect(received.ollamaBaseUrl).toBe('http://localhost:11434');
   });
 
+  it('replaces a retired OpenAI model the operator page still sends', () => {
+    const { models } = normalizeConfig({ models: { hi: { provider: 'openai', model: 'gpt-4o' }, ta: { provider: 'claude', model: 'gpt-4o' } } });
+    expect(models.hi?.model).toBe('gpt-6-luna');
+    expect(models.ta?.model).toBe('gpt-4o');
+  });
+
   it('defaults to English only: nothing switched on', () => {
     expect(buildListenerConfig(DEFAULT_LISTENER_LANGUAGES, { baseUrl: '', model: '' }).enabled).toEqual([]);
   });

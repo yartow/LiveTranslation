@@ -364,8 +364,8 @@ Wrong transcriptions and caption hallucinations ("Muziek", "TV Gelderland 2021",
   edge caption phrases and trailing credits, and collapses decoder loops, leaving
   the real speech around them. Both run in `chunk-transcription.ts` and
   `POST /api/transcribe`. `stripDoubtfulThanks` (chunk pipeline only, MLX only) also drops a closing
-  "Dank je/u wel" or "Bedankt" when Whisper's probability for "dank" was below `LOW_CONFIDENCE_BELOW`;
-  a confidently heard one stays. An energy gate cannot tell music from speech, so music
+  "Dank je/u wel" or "Bedankt" when Whisper's probability for that closing "dank" (the worker marks a word's
+  `last` use) was below `LOW_CONFIDENCE_BELOW`; a confidently heard one stays, and a removed word gets no "check" chip. An energy gate cannot tell music from speech, so music
   still reaches Whisper — the filters are the backstop; a VAD-gated streaming core
   is the real fix (see the plan).
 - **MLX worker**: `word_timestamps` + `hallucination_silence_threshold`, plus a
@@ -498,13 +498,14 @@ Output: a summary + recurring substitutions on stdout, the full list in `<sessio
 
 ## Translation / correction providers
 
-The sermon translator (`ROLE_PREAMBLE`, `sermon-prompt.ts`) asks for natural, native English that keeps everything said, not a
-word-for-word rendering of the Dutch.
+The sermon translator (`ROLE_PREAMBLE`, `sermon-prompt.ts`) asks for natural, native wording in the target language that keeps
+everything said, not a word-for-word rendering of the Dutch.
 
 OpenAI text models live in `shared/openai-models.ts`: `gpt-6-luna` everywhere, `gpt-6.1-terra` for the glossary review.
 Spread `openAiTuning(model, temperature)` into every OpenAI chat request: GPT-5.x/6 reject a `temperature` other
 than 1 unless `reasoning_effort: 'none'` (and take `max_completion_tokens`, not `max_tokens`). Saved settings that
-name a retired model are replaced on load (`replaceRetiredModel`). **Speech recognition still uses
+name a retired model are replaced on load, and the server replaces them again
+where it accepts a model name (`replaceRetiredModel`). **Speech recognition still uses
 `gpt-4o-transcribe`, which OpenAI shuts down on 26 February 2027.**
 
 | Setting value | Provider | Function used |

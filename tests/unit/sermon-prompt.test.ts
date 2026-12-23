@@ -311,3 +311,12 @@ describe('terminology fix in the user message', () => {
     expect(msg.indexOf('</TERMINOLOGIE_CORRECTIE>')).toBeLessThan(msg.indexOf('<TE_VERTALEN>'));
   });
 });
+
+describe('buildSystemPrompt target language', () => {
+  it('asks for the target language, not English, in the style rules', () => {
+    const prompt = buildSystemPrompt('de', getGlossaryContext(undefined));
+    expect(prompt).toContain('Write the German a native German-speaking preacher');
+    expect(prompt).not.toContain('English a native');
+    expect(prompt).not.toContain('Let me see');
+  });
+});

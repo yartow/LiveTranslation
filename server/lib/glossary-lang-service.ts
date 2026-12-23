@@ -16,10 +16,10 @@ import { readGlossaryFile, updateCsvRows, type CsvRowUpdate } from './glossary-f
 import { readGlossaryRecords, LANGUAGE_COLUMNS, STATUS_COLUMN, type GlossaryRecord } from './glossary-parse';
 import { EXTRA_LISTENER_LANGUAGES, type ExtraListenerLang } from './listener-lang';
 import { cleanTerm, draftTerms, reviewBatch, type ModelJson, type ReviewChange } from './glossary-lang-draft';
-import { OPENAI_REVIEW_MODEL, OPENAI_TEXT_MODEL, openAiTuning } from '../../shared/openai-models';
+import { OPENAI_REVIEW_MODEL, OPENAI_TEXT_MODEL, openAiTuning, replaceRetiredModel } from '../../shared/openai-models';
 
-export const DRAFT_MODEL = process.env.GLOSSARY_DRAFT_MODEL || OPENAI_TEXT_MODEL;
-export const REVIEW_MODEL = process.env.GLOSSARY_REVIEW_MODEL || OPENAI_REVIEW_MODEL;
+export const DRAFT_MODEL = replaceRetiredModel(process.env.GLOSSARY_DRAFT_MODEL || OPENAI_TEXT_MODEL);
+export const REVIEW_MODEL = replaceRetiredModel(process.env.GLOSSARY_REVIEW_MODEL || OPENAI_REVIEW_MODEL);
 const REVIEW_BATCH = 20;
 const REVIEW_CONCURRENCY = 3;
 /** One review run never takes more rows than this (cost and time); press the button again for the rest. */

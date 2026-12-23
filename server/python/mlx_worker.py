@@ -61,14 +61,22 @@ MAX_UNCERTAIN = 40
 
 
 def uncertain_words(segments: list) -> list:
-    out = []
+    words = []
     for seg in segments:
         for w in seg.get("words") or []:
-            prob = w.get("probability")
             word = "".join(ch for ch in str(w.get("word", "")) if ch.isalnum() or ch in "'-’").strip("'-’")
-            if prob is None or prob >= UNCERTAIN_BELOW or len(word) < 3:
-                continue
-            out.append({"word": word, "p": round(float(prob), 2)})
+            words.append((word, w.get("probability")))
+    # "last" marks the final time a word is said in this chunk, so the server can tell a doubtful closing
+    # phrase from a doubtful earlier use of the same word.
+    last = {word.lower(): i for i, (word, _) in enumerate(words)}
+    out = []
+    for i, (word, prob) in enumerate(words):
+        if prob is None or prob >= UNCERTAIN_BELOW or len(word) < 3:
+            continue
+        entry = {"word": word, "p": round(float(prob), 2)}
+        if last[word.lower()] == i:
+            entry["last"] = True
+        out.append(entry)
     out.sort(key=lambda x: x["p"])
     return out[:MAX_UNCERTAIN]
 
