@@ -52,6 +52,7 @@ const ARTIFACT_PHRASES = new Set([
   'dank je wel',
   'bedankt voor het kijken',
   'tot de volgende keer',
+  'succes allemaal',
   // English
   'music',
   'applause',
@@ -108,7 +109,7 @@ const LATIN_LETTER_OR_DIGIT_RE = /[a-zA-Z0-9À-ÖØ-öø-ÿ]/;
 const EDGE_CAPTION_SOURCE = [
   'zang en muziek', 'muziek', 'zang', 'applaus', 'gelach',
   'ondertiteling[^.!?…]*', 'ondertiteld door[^.!?…]*', 'amara\\.org[^.!?…]*',
-  'abonneer je[^.!?…]*', 'bedankt voor het kijken', 'tot de volgende keer',
+  'abonneer je[^.!?…]*', 'bedankt voor het kijken', 'tot de volgende keer', 'succes allemaal',
   'music', 'applause', 'laughter', 'subtitles by[^.!?…]*', 'subtitled by[^.!?…]*',
   'thanks for watching',
 ].join('|');
