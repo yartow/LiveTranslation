@@ -81,6 +81,12 @@ export interface GlossaryContextOptions {
   fallbackGlossary?: string;
 }
 
+// The template's divine-name rule says HEERE -> "LORD", which is wrong for the LSB: it prints the name itself.
+const LSB_DIVINE_NAME_RULE =
+  'GODSNAAM IN DE LSB (gaat vóór de regel hierboven): de LSB schrijft de Godsnaam JHWH als "Yahweh", nooit als "LORD". ' +
+  'Vertaal "de HEERE" / "de HERE" / "de Here" waar de Godsnaam bedoeld is (oudtestamentisch citaat, navertelling of verwijzing) als "Yahweh", zonder "the": ' +
+  '"de HEERE, uw God" = "Yahweh your God". Als aanspreektitel voor Christus, of waar het Nieuwe Testament "Heere" zegt, blijft het "Lord".';
+
 // Rendering a bundle's disambiguationTemplate ({DOELVERTALING} substitution
 // + the DEITEIT_HOOFDLETTER line) is pure but not free — memoize it so a
 // batch of many segments doesn't redo the string work per item. Bounded for
@@ -113,6 +119,7 @@ export function getFileGlossaryContext(opts: GlossaryContextOptions): GlossaryCo
   let disambiguationBlock = renderedBlockCache.get(renderKey);
   if (!disambiguationBlock) {
     disambiguationBlock = `${bundle.disambiguationTemplate.split('{DOELVERTALING}').join(opts.bibleVersion)}\n\nDEITEIT_HOOFDLETTER = ${deityFlag}`;
+    if (opts.bibleVersion === 'LSB') disambiguationBlock += `\n\n${LSB_DIVINE_NAME_RULE}`;
     renderedBlockCache.set(renderKey, disambiguationBlock);
     evictOldest(renderedBlockCache, RENDER_CACHE_MAX, renderKey);
   }
