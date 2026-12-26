@@ -8,6 +8,10 @@ export interface ReadingCandidate {
   bookNumber: number;
   chapter: number;
   verse: number;
+  /** Only the chapter was named: the server searches all of it, `verse` first. */
+  wholeChapter?: boolean;
+  /** A chapter named during this reading: a word-for-word verse of it moves the reading there. */
+  orChapter?: { bookNumber: number; chapter: number };
 }
 
 export interface TranslateItem {
@@ -33,6 +37,8 @@ export interface ScriptureResult {
   reference?: string;
   version?: ScriptureInfo['version'];
   verseEnd?: number;
+  /** The verbatim verse came from the other chapter (ReadingCandidate.orChapter). */
+  switchedTo?: { bookNumber: number; chapter: number };
 }
 
 export interface TranslateResultOk {

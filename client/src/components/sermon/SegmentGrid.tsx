@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
-import { ChevronDown, Search, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ChevronDown, Search, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Square } from 'lucide-react';
 import { TEXT_SIZE_EVENT } from '@/hooks/useAutoGrowOnResize';
 import { visibleCell, type CollapsedColumn } from '@/lib/sermon/layout';
 import { selectOrdered, selectNextId, type SegmentStoreState, type SegmentAction } from '@/lib/sermon/segment-store';
@@ -19,6 +19,9 @@ interface SegmentGridProps {
   dispatch: React.Dispatch<SegmentAction>;
   activeSegmentIdRef: React.MutableRefObject<string | null>;
   onRefreshOne: (id: string) => void;
+  /** Rows being translated right now; "Stop translating" shows in the column header while there are any. */
+  translatingCount: number;
+  onStopTranslating: () => void;
   flushersRef: React.MutableRefObject<Map<string, () => void>>;
   onSelectText: (selection: SourceSelection | null) => void;
   /** Adds a row after the last one (or focuses the last row if it is still blank) and puts the cursor in its `cell`. */
@@ -46,7 +49,7 @@ const NEAR_BOTTOM_PX = 80;
 // is already near it AND nothing inside the grid is focused. Otherwise a
 // "N nieuwe segmenten" pill appears instead of yanking the view out from
 // under someone mid-edit or mid-read.
-export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn, followRef }: SegmentGridProps) {
+export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRefreshOne, translatingCount, onStopTranslating, flushersRef, onSelectText, onAddRow, pendingFocusRef, confidenceStore, onLyricsLink, textSize, collapsed, onToggleColumn, followRef }: SegmentGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pendingNew, setPendingNew] = useState(0);
   const prevCountRef = useRef(state.ids.length);
@@ -90,7 +93,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     const editingInside = !!el && el.contains(document.activeElement);
     if (stickToBottomRef.current && !editingInside && !search.openRef.current) {
       requestAnimationFrame(() => { el?.scrollTo({ top: el.scrollHeight }); });
-    } else {
+    } else if (!el || el.scrollHeight - el.scrollTop - el.clientHeight > 4) {
+      // Only when something is out of sight: new rows that are on screen need no button.
       setPendingNew(n => n + grew);
     }
   }, [state.ids.length]);
@@ -161,6 +165,22 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
 
   const segments = selectOrdered(state);
 
+  // In the header of the column it is about (of the other one while that is hidden). The header's height does not
+  // depend on it, so it can come and go without anything moving.
+  const stopTranslating = translatingCount > 0 && (
+    <button
+      type="button"
+      tabIndex={-1}
+      onClick={onStopTranslating}
+      className="inline-flex items-center gap-1 h-6 whitespace-nowrap rounded bg-destructive px-2 text-[11px] font-medium text-destructive-foreground hover:opacity-90"
+      title="Cancel the translations that are running now (no more tokens are spent on them)"
+      data-testid="button-stop-translating"
+    >
+      <Square className="w-2.5 h-2.5 fill-current" />
+      <span>Stop<span className="hidden sm:inline"> translating</span> ({translatingCount})</span>
+    </button>
+  );
+
   return (
     <div className="relative flex-1 min-h-0">
       <div
@@ -175,17 +195,20 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
         <div className="sticky top-0 z-10 flex items-center bg-background/95 backdrop-blur border-b border-border/60 text-xs text-muted-foreground" data-testid="column-headers">
           <div className="flex-1 min-w-0 flex items-center justify-between px-3 py-1 group-data-[collapsed=source]/grid:hidden">
             <span className="font-medium">Dutch</span>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => onToggleColumn('source')}
-              className="p-1 rounded hover:bg-accent hover:text-foreground"
-              aria-label="Hide the Dutch column"
-              title={`Hide the Dutch column (${COLUMN_HINT}1)`}
-              data-testid="button-hide-source"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {collapsed === 'target' && stopTranslating}
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => onToggleColumn('source')}
+                className="p-1 rounded hover:bg-accent hover:text-foreground"
+                aria-label="Hide the Dutch column"
+                title={`Hide the Dutch column (${COLUMN_HINT}1)`}
+                data-testid="button-hide-source"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="w-7 shrink-0 flex items-center justify-center">
             {collapsed === 'source' && (
@@ -217,17 +240,20 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
           </div>
           <div className="flex-1 min-w-0 flex items-center justify-between px-3 py-1 group-data-[collapsed=target]/grid:hidden">
             <span className="font-medium">English</span>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => onToggleColumn('target')}
-              className="p-1 rounded hover:bg-accent hover:text-foreground"
-              aria-label="Hide the English column"
-              title={`Hide the English column (${COLUMN_HINT}2)`}
-              data-testid="button-hide-target"
-            >
-              <PanelRightClose className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {collapsed !== 'target' && stopTranslating}
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => onToggleColumn('target')}
+                className="p-1 rounded hover:bg-accent hover:text-foreground"
+                aria-label="Hide the English column"
+                title={`Hide the English column (${COLUMN_HINT}2)`}
+                data-testid="button-hide-target"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           {/* Lines up with each row's select/delete column. */}
           <div className="w-8 md:w-14 shrink-0 flex items-center justify-center">
@@ -244,7 +270,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             </button>
           </div>
         </div>
-        <div ref={rowsRef}>
+        {/* Room for the search bar, which would otherwise cover the first row. */}
+        <div ref={rowsRef} className={search.open ? 'pt-12' : undefined}>
           {segments.length === 0 && (
             <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
               No segments yet. Start recording, or use Add row to type one.
@@ -274,7 +301,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
         <button
           type="button"
           onClick={jumpToBottom}
-          className={(deleteBarShown ? 'bottom-16' : 'bottom-3') + " absolute left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover-elevate"}
+          className={(deleteBarShown ? 'bottom-16' : 'bottom-3') + " absolute left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover:bg-primary/90"}
           data-testid="button-jump-to-new"
         >
           {pendingNew} new {pendingNew === 1 ? 'segment' : 'segments'} <ChevronDown className="w-3.5 h-3.5" />

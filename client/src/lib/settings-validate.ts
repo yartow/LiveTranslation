@@ -35,6 +35,18 @@ function isPlausibleGlossaryFilename(name: unknown, ext: string): name is string
     && name.toLowerCase().endsWith(ext);
 }
 
+/**
+ * Sermon mode used to share Live mode's languages. A pair saved then is carried over, except Live
+ * mode's factory pair (English → Dutch) and a half-set one (the same language twice): sermon mode
+ * then starts from its own default.
+ */
+export function migrateSermonLanguages(stored: Partial<AppSettings>): Partial<AppSettings> {
+  if (stored.sermonSourceLanguage || stored.sermonTargetLanguage) return stored;
+  const { defaultSourceLanguage: source, defaultTargetLanguage: target } = stored;
+  if (!source || !target || source === target || (source === 'en' && target === 'nl')) return stored;
+  return { ...stored, sermonSourceLanguage: source, sermonTargetLanguage: target };
+}
+
 export function sanitizeSettings(merged: AppSettings, defaults: AppSettings): AppSettings {
   const s: AppSettings = { ...merged };
 
@@ -56,6 +68,8 @@ export function sanitizeSettings(merged: AppSettings, defaults: AppSettings): Ap
   if (!Array.isArray(s.deviceProfiles)) s.deviceProfiles = [];
 
   // Sermon mode
+  if (typeof s.sermonSourceLanguage !== 'string' || !s.sermonSourceLanguage) s.sermonSourceLanguage = defaults.sermonSourceLanguage;
+  if (typeof s.sermonTargetLanguage !== 'string' || !s.sermonTargetLanguage) s.sermonTargetLanguage = defaults.sermonTargetLanguage;
   s.sermonMaxLatencySecs = clampedNumber(s.sermonMaxLatencySecs, defaults.sermonMaxLatencySecs, 3, 20);
   s.sermonStabilityMs = clampedNumber(s.sermonStabilityMs, defaults.sermonStabilityMs, 300, 5000);
   s.sermonContextBefore = clampedNumber(s.sermonContextBefore, defaults.sermonContextBefore, 0, 5, true);

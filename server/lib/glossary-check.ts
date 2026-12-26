@@ -40,6 +40,11 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Dutch terms that can stand for God's name. The LSB prints that name, "Yahweh", where other Bibles
+// have "LORD" (the prompt asks for it, see sermon-prompt.ts), so it must not count as "Lord" missing.
+const DIVINE_NAME_TERMS = new Set(['here', 'heer', 'heere', 'de here', 'de heer', 'de heere']);
+const isLord = (expected: string) => /^(the )?lord$/i.test(expected);
+
 export function buildCheckIndex(fixed: GlossaryRow[], contextTerms: ReadonlySet<string>): GlossaryCheckIndex {
   const expectedByTerm = new Map<string, string>();
   const displayByTerm = new Map<string, string>();
@@ -75,6 +80,8 @@ export function checkGlossaryAdherence(
   translation: string,
   index: GlossaryCheckIndex,
   max = 3,
+  /** The translation may name God as the LSB does. */
+  yahweh = false,
 ): GlossaryWarning[] {
   if (!index.pattern) return [];
 
@@ -93,6 +100,7 @@ export function checkGlossaryAdherence(
     const expected = index.expectedByTerm.get(key);
     if (!expected) continue;
     if (normalizedTranslation.includes(expected.toLowerCase())) continue;
+    if (yahweh && DIVINE_NAME_TERMS.has(key) && isLord(expected) && /\byahweh\b/.test(normalizedTranslation)) continue;
 
     warnings.push({ term: index.displayByTerm.get(key) ?? m[1], expected });
     if (warnings.length >= max) break;

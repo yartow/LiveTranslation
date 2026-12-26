@@ -3,7 +3,7 @@ import { AlertCircle, AlertTriangle, BookOpen, Clock, Loader2, Music, RefreshCw,
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { Segment } from '@/lib/sermon/segment-model';
-import type { SegmentAction } from '@/lib/sermon/segment-store';
+import { hasNoSource, type SegmentAction } from '@/lib/sermon/segment-store';
 import { isMacPlatform } from '@/lib/platform';
 import SourceCell from './SourceCell';
 import TargetCell from './TargetCell';
@@ -27,6 +27,8 @@ function GlossaryWarningText({ warnings }: { warnings: NonNullable<Segment['glos
 }
 
 const REFRESH_ONE_HINT = isMacPlatform ? '⌘⏎' : 'Ctrl+⏎';
+// A finger needs more than a 14 px icon; the negative margin keeps the row from growing by as much.
+const TOUCH = 'max-md:p-2 max-md:-my-1 ';
 
 interface SegmentRowProps {
   segment: Segment;
@@ -81,7 +83,7 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
             type="button"
             tabIndex={-1}
             onClick={() => onRefreshOne(segment.id)}
-            className="text-muted-foreground hover:text-foreground transition-colors"
+            className={TOUCH + "text-muted-foreground hover:text-foreground transition-colors"}
             aria-label="Retry if this stays stuck"
             title="Translating — click to retry if this stays stuck"
             data-testid={`refresh-${segment.id}`}
@@ -94,7 +96,7 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
             type="button"
             tabIndex={-1}
             onClick={() => onRefreshOne(segment.id)}
-            className="text-muted-foreground hover:text-foreground transition-colors"
+            className={TOUCH + "text-muted-foreground hover:text-foreground transition-colors"}
             aria-label="Translate this provisional text now"
             title={`Provisional — translate now (${REFRESH_ONE_HINT})`}
             data-testid={`refresh-${segment.id}`}
@@ -107,7 +109,7 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
             type="button"
             tabIndex={-1}
             onClick={() => onRefreshOne(segment.id)}
-            className="text-destructive hover:opacity-70"
+            className={TOUCH + "text-destructive hover:opacity-70"}
             aria-label={`Retry — ${segment.error ?? 'error'}`}
             title={segment.error}
             data-testid={`retry-${segment.id}`}
@@ -115,12 +117,12 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
             <AlertCircle className="w-3.5 h-3.5" />
           </button>
         )}
-        {(segment.status === 'EDITED' || segment.status === 'PENDING') && (
+        {(segment.status === 'EDITED' || segment.status === 'PENDING') && !hasNoSource(segment) && (
           <button
             type="button"
             tabIndex={-1}
             onClick={() => onRefreshOne(segment.id)}
-            className="text-muted-foreground/50 hover:text-foreground transition-colors"
+            className={TOUCH + "text-muted-foreground/50 hover:text-foreground transition-colors"}
             aria-label="Re-translate this segment"
             title={`Translate only this segment (${REFRESH_ONE_HINT})`}
             data-testid={`refresh-${segment.id}`}
@@ -188,26 +190,28 @@ function SegmentRowImpl({ segment, dispatch, activeSegmentIdRef, onRefreshOne, f
       </div>
 
       <div className="flex items-center md:items-start justify-end md:justify-center gap-1.5 md:w-14 shrink-0 px-2 md:px-0 py-1 md:py-2.5">
-        <input
-          type="checkbox"
-          tabIndex={-1}
-          checked={selected}
-          onChange={(e) => onToggleSelect(segment.id, (e.nativeEvent as MouseEvent).shiftKey)}
-          className="w-3.5 h-3.5 accent-destructive cursor-pointer"
-          aria-label="Select this row"
-          title="Select this row (Shift+click selects a range)"
-          data-testid={`select-${segment.id}`}
-        />
+        <label className="flex cursor-pointer max-md:p-2 max-md:-my-1">
+          <input
+            type="checkbox"
+            tabIndex={-1}
+            checked={selected}
+            onChange={(e) => onToggleSelect(segment.id, (e.nativeEvent as MouseEvent).shiftKey)}
+            className="w-5 h-5 md:w-3.5 md:h-3.5 accent-destructive cursor-pointer"
+            aria-label="Select this row"
+            title="Select this row (Shift+click selects a range)"
+            data-testid={`select-${segment.id}`}
+          />
+        </label>
         <button
           type="button"
           tabIndex={-1}
           onClick={() => onDelete(segment.id)}
-          className="rounded p-0.5 text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors"
+          className="rounded p-2 -my-1 md:p-0.5 md:my-0 text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors"
           aria-label="Delete this row"
           title="Delete this row (Dutch and English)"
           data-testid={`delete-${segment.id}`}
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5 md:w-4 md:h-4" />
         </button>
       </div>
     </div>

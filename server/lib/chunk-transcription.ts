@@ -17,7 +17,7 @@ import { Semaphore } from './semaphore';
 import { machineMonitor, type ChunkBacklog } from './machine-monitor';
 import { DATA_DIR } from './app-root';
 import { isOperatorRequest } from './loopback';
-import { describeProviderError } from './llm/provider-error';
+import { describeProviderError, type ProviderName } from './llm/provider-error';
 import { withUsage, cleanServiceId } from './usage-meter';
 import type { IncomingMessage } from 'http';
 
@@ -374,11 +374,11 @@ function sendDebug(session: ChunkSession, message: string): void {
   session.clientWs.send(JSON.stringify({ type: 'debug', message }));
 }
 
-function classifyError(error: unknown): string {
+function classifyError(error: unknown, provider: ProviderName = 'unknown'): string {
   if (!(error instanceof Error)) return 'Unknown error';
   const msg = error.message;
   const anyErr = error as any;
-  const described = describeProviderError(error, 'unknown');
+  const described = describeProviderError(error, provider);
   if (described.kind === 'auth' || described.kind === 'quota' || described.kind === 'rate') return described.message;
   if (msg.toLowerCase().includes('audio conversion failed')) {
     return `Audio conversion failed (ffmpeg error)`;
@@ -678,7 +678,20 @@ async function processChunkInner(
       correctedText = await correctSermonChunk(session, rawText, chunkIndex, signal);
       translatedText = '';
     } else {
-      ({ correctedText, translatedText } = await translateChunk(session, rawText, chunkIndex, signal));
+      try {
+        ({ correctedText, translatedText } = await translateChunk(session, rawText, chunkIndex, signal));
+      } catch (translationError) {
+        if (signal.aborted || (translationError instanceof Error && translationError.name === 'AbortError')) throw translationError;
+        // The speech was recognised: a failing translator must not lose it.
+        const label = classifyError(translationError, session.translationProvider === 'none' ? 'unknown' : session.translationProvider);
+        console.error(`Chunk ${chunkIndex} translation failed — keeping the transcript:`, translationError);
+        sendDebug(session, `Chunk #${chunkIndex}: ✗ translation failed (${label})`);
+        if (session.clientWs.readyState === WsWebSocket.OPEN) {
+          session.clientWs.send(JSON.stringify({ type: 'translation_error', message: label, chunkIndex }));
+        }
+        correctedText = rawText;
+        translatedText = '';
+      }
     }
 
     correctedText = stripAsteriskArtifacts(correctedText);
@@ -699,7 +712,8 @@ async function processChunkInner(
   } catch (error) {
     // The session's own signal too: the OpenAI SDK rejects an aborted request with APIUserAbortError, not AbortError.
     if (session.abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return deliverAborted();
-    const label = classifyError(error);
+    // In sermon mode a failed correction keeps the raw text, so what gets here there came from Whisper.
+    const label = classifyError(error, session.outputMode === 'correct-only' && session.engine === 'openai' ? 'whisper' : 'unknown');
     console.error(`Chunk ${chunkIndex} error:`, error);
     sendDebug(session, `Chunk #${chunkIndex}: ✗ ${label}`);
     if (session.clientWs.readyState === WsWebSocket.OPEN) {

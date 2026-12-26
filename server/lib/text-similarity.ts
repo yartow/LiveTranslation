@@ -36,3 +36,45 @@ export function similarity(a: string, b: string): number {
   for (const g of Array.from(A)) if (B.has(g)) intersection++;
   return (2 * intersection) / (A.size + B.size);
 }
+
+const wordsOf = (text: string): string[] => normalize(text).split(' ').filter(Boolean);
+
+/** How far into `b` one must read to get the longest possible in-order word match with `a`. */
+function reachOfMatch(a: string[], b: string[]): number {
+  // row[j] = length of the longest common subsequence of `a` and the first j words of `b`
+  const row = new Array<number>(b.length + 1).fill(0);
+  for (const word of a) {
+    let diagonal = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const above = row[j];
+      row[j] = word === b[j - 1] ? diagonal + 1 : Math.max(above, row[j - 1]);
+      diagonal = above;
+    }
+  }
+  return row.indexOf(row[b.length]);
+}
+
+/**
+ * True when the start or the end of `passage` was not spoken, i.e. only part of it was read. A few
+ * words may be missing or misheard at either edge: at most 3, and fewer for a short verse.
+ */
+export function isPartialReading(spoken: string, passage: string): boolean {
+  const said = wordsOf(spoken);
+  const text = wordsOf(passage);
+  const allowed = Math.max(1, Math.min(3, Math.floor(text.length * 0.2)));
+  const unreadAtEnd = text.length - reachOfMatch(said, text);
+  const unreadAtStart = text.length - reachOfMatch(said.slice().reverse(), text.slice().reverse());
+  return unreadAtStart > allowed || unreadAtEnd > allowed;
+}
+
+/**
+ * True when most of what was said is found in `passage`: a short piece of a long verse ("die naar Zijn
+ * voornemen geroepen zijn"), which scores too low on similarity() to count as that verse.
+ */
+export function isPieceOf(spoken: string, passage: string): boolean {
+  const said = bigrams(spoken);
+  const text = bigrams(passage);
+  let shared = 0;
+  for (const g of Array.from(said)) if (text.has(g)) shared++;
+  return shared >= 3 && shared / said.size >= 0.6;
+}

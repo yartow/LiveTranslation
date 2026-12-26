@@ -56,6 +56,7 @@ export default function PipelineHealth({ stats, active }: { stats: PipelineStats
         <Row label="Typical delay (median)" value={secs(snap.chunkDelayMedianMs)} />
         <Row label="Chunks waiting" value={`${snap.backlog}${snap.backlog ? ` (oldest ${secs(snap.oldestPendingMs)})` : ''}`} />
         <Row label="Reconnects" value={String(snap.reconnects)} />
+        <Row label="Speech lost, last 10 min" value={snap.speechLost ? `${snap.speechLost} part${snap.speechLost === 1 ? '' : 's'}` : '0'} />
         <p className="pt-1 text-[11px] uppercase tracking-wide text-muted-foreground">Translation</p>
         <Row label="Last call" value={secs(snap.translateLastMs)} />
         <Row label="Typical (median)" value={secs(snap.translateMedianMs)} />

@@ -10,8 +10,8 @@ const SERMON_MIN_BLOCK_WORDS = 12;
 
 function buildTranslationConfig(settings: AppSettings): TranslationRuntimeConfig {
   return {
-    sourceLanguage: settings.defaultSourceLanguage || 'nl',
-    targetLanguage: settings.defaultTargetLanguage || 'en',
+    sourceLanguage: settings.sermonSourceLanguage,
+    targetLanguage: settings.sermonTargetLanguage,
     translationProvider: settings.sermonTranslationProvider,
     model: settings.sermonModel,
     openaiApiKey: settings.openaiApiKey,

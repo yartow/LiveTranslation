@@ -152,3 +152,9 @@ export function serviceContextOverflow(c: ServiceContext): number {
 
 /** Stable key for a planned passage — remembers which readings have already been caught. */
 export const passageKey = (p: ReadingCandidate): string => `${p.bookNumber}:${p.chapter}:${p.verse}`;
+
+/** The passages a spoken reference takes care of: itself, and when a chapter alone was named, every planned one in it. */
+export function announcedKeys(said: ReadingCandidate, planned: readonly ReadingCandidate[] = []): string[] {
+  const inChapter = said.wholeChapter ? planned.filter(p => p.bookNumber === said.bookNumber && p.chapter === said.chapter) : [];
+  return [said, ...inChapter].map(passageKey);
+}

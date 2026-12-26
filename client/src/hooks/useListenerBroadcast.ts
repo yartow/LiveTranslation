@@ -116,6 +116,44 @@ export function scriptureHints(batch: ReadonlyArray<{ id: string }>, state: Segm
 
 const withHints = (hints: Record<string, string>) => (Object.keys(hints).length > 0 ? { scriptures: hints } : {});
 
+/** What has been sent so far, and for which session. */
+export interface PublishCursor {
+  sessionId: string;
+  /** A full resync is owed: the socket (re)connected while paused, or the session changed. */
+  needsSync: boolean;
+  published: Map<string, PublishedEntry>;
+}
+
+function syncMessage(state: SegmentStoreState, cursor: PublishCursor): object {
+  cursor.needsSync = false;
+  const lines = computeBatch(state, cursor.published, true);
+  return { type: 'sync', lines, ...withHints(scriptureHints(lines, state)) };
+}
+
+/** The messages to send for one store change while the socket is open; updates `cursor` in place. */
+export function liveMessages(state: SegmentStoreState, cursor: PublishCursor, enabled: boolean, open: boolean): object[] {
+  const messages: object[] = [];
+  // A new session id: CLEAR_ALL, or a restore that continues a recent service. The phones drop what they have,
+  // and whatever the new state already holds (the restored rows) is sent in the same go, not at the next change.
+  if (state.sessionId !== cursor.sessionId) {
+    cursor.sessionId = state.sessionId;
+    cursor.published.clear();
+    cursor.needsSync = true;
+    if (open) messages.push({ type: 'clear' });
+  }
+  if (!enabled || !open) return messages;
+  if (cursor.needsSync) return [...messages, syncMessage(state, cursor)];
+  // Removals first: the batch after it carries the new positions of the rows that moved up.
+  const removed = computeRemovals(state, cursor.published);
+  if (removed.length > 0) messages.push({ type: 'remove', ids: removed });
+  const batch = computeBatch(state, cursor.published, false);
+  if (batch.length > 0) {
+    const drafting = draftingIds(batch, state);
+    messages.push({ type: 'publish', lines: batch, ...(drafting.length > 0 ? { drafting } : {}), ...withHints(scriptureHints(batch, state)) });
+  }
+  return messages;
+}
+
 export interface ListenerBroadcastInfo {
   listenerCount: number;
   /** Phones per language ({en, hi, ta, zh, 'zh-TW'}), as the hub counts them. */
@@ -151,11 +189,8 @@ export function useListenerBroadcast(
   configJsonRef.current = configJson;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
-  // Set when the socket (re)connected while paused: the full resync (see onopen) is owed until sending resumes.
-  const needsSyncRef = useRef(false);
+  const cursorRef = useRef<PublishCursor>({ sessionId: state.sessionId, needsSync: false, published: new Map() });
   const wsRef = useRef<WebSocket | null>(null);
-  const publishedRef = useRef(new Map<string, PublishedEntry>());
-  const sessionIdRef = useRef(state.sessionId);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closedRef = useRef(false);
@@ -179,10 +214,8 @@ export function useListenerBroadcast(
         // REPLACES the hub's backlog (even with an empty batch): after a page
         // reload this operator has a fresh session, and merging it into the
         // previous page's leftovers would leave old text on every phone.
-        if (!enabledRef.current) { needsSyncRef.current = true; return; }
-        needsSyncRef.current = false;
-        const batch = computeBatch(stateRef.current, publishedRef.current, true);
-        ws.send(JSON.stringify({ type: 'sync', lines: batch, ...withHints(scriptureHints(batch, stateRef.current)) }));
+        if (!enabledRef.current) { cursorRef.current.needsSync = true; return; }
+        ws.send(JSON.stringify(syncMessage(stateRef.current, cursorRef.current)));
       };
       ws.onmessage = (evt) => {
         try {
@@ -239,35 +272,9 @@ export function useListenerBroadcast(
 
   // Live diff-publish on every store change.
   useEffect(() => {
-    // CLEAR_ALL (segment-store.ts) assigns a fresh sessionId — treat that as
-    // a new service starting: tell the hub to drop its backlog and forget
-    // everything we thought we'd already published, so the new service's
-    // segments are all treated as first-publish (edited:false) again.
-    if (state.sessionId !== sessionIdRef.current) {
-      sessionIdRef.current = state.sessionId;
-      publishedRef.current.clear();
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'clear' }));
-      return;
-    }
-
-    if (!enabled) return;
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (needsSyncRef.current) {
-      needsSyncRef.current = false;
-      const all = computeBatch(state, publishedRef.current, true);
-      ws.send(JSON.stringify({ type: 'sync', lines: all, ...withHints(scriptureHints(all, state)) }));
-      return;
-    }
-    // Removals first: the batch after it carries the new positions of the rows that moved up.
-    const removed = computeRemovals(state, publishedRef.current);
-    if (removed.length > 0) ws.send(JSON.stringify({ type: 'remove', ids: removed }));
-    const batch = computeBatch(state, publishedRef.current, false);
-    if (batch.length > 0) {
-      const drafting = draftingIds(batch, state);
-      ws.send(JSON.stringify({ type: 'publish', lines: batch, ...(drafting.length > 0 ? { drafting } : {}), ...withHints(scriptureHints(batch, state)) }));
-    }
+    const open = !!ws && ws.readyState === WebSocket.OPEN;
+    for (const message of liveMessages(state, cursorRef.current, enabled, open)) ws?.send(JSON.stringify(message));
   }, [state, enabled]);
 
   return { listenerCount, listenersByLang, translationErrors, serverReachable };

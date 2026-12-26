@@ -203,7 +203,63 @@ describe('adjudicateScripture', () => {
     expect(verdict.kind).toBe('ended');
   });
 
+  describe('a verse read in parts', () => {
+    const at = { bookNumber: 43, chapter: 3, verse: 16 };
+    const words = JOHN_3_16.split(' ');
+    const kindOf = async (spoken: string) => (await adjudicateScripture(spoken, at, { bibleVersion: 'KJV' })).kind;
+
+    it('shows the exact verse only when the whole of it was said', async () => {
+      useKjvOnlyData();
+      // Each of these scored as word-for-word before: close enough to the verse, but not all of it.
+      expect(await kindOf(words.slice(0, 20).join(' '))).toBe('paraphrase');
+      expect(await kindOf(words.slice(8).join(' '))).toBe('paraphrase');
+      expect(await kindOf(words.slice(0, -2).join(' '))).toBe('verbatim');
+      expect(await kindOf(`Johannes 3 vers 16: ${JOHN_3_16}`)).toBe('verbatim');
+    });
+
+    it('keeps the reading going on a short last piece', async () => {
+      useKjvOnlyData();
+      const verdict = await adjudicateScripture('maar het eeuwige leven hebbe', at, { bibleVersion: 'KJV' });
+      expect(verdict.kind).toBe('paraphrase');
+      if (verdict.kind === 'paraphrase') expect(verdict.verseStart).toBe(16);
+    });
+
+    it('does not show two verses for one and a half', async () => {
+      useKjvOnlyData();
+      const nextHalf = 'Want God heeft Zijn Zoon niet gezonden in de wereld, opdat Hij de wereld veroordelen zou';
+      expect(await kindOf(`${JOHN_3_16} ${nextHalf}`)).toBe('paraphrase');
+    });
+  });
+
   it('thresholds are ordered sensibly', () => {
     expect(VERBATIM_THRESHOLD).toBeGreaterThan(PARAPHRASE_THRESHOLD);
+  });
+});
+
+describe('adjudicateScripture with a second chapter named during a reading', () => {
+  beforeEach(() => {
+    process.env.BIBLE_DIR = BIBLE_FIXTURES;
+    _resetBibleStoreForTests();
+    _resetBibleBooksForTests();
+  });
+  afterEach(() => {
+    delete process.env.BIBLE_DIR;
+    _resetBibleStoreForTests();
+    _resetBibleBooksForTests();
+  });
+
+  // The fixture holds John 3:16-18 and Psalm 51:1-4, so the reading under way is in John and the chapter named is the psalm.
+  const inJohn = { bookNumber: 43, chapter: 3, verse: 17 };
+  const psalm = { bookNumber: 19, chapter: 51 };
+  const PSALM_51_3 = 'Wees mij genadig, o God! naar Uw goedertierenheid; delg mijn overtreding uit, naar de grootheid Uwer barmhartigheden.';
+
+  it('moves to it on a word-for-word verse', async () => {
+    const verdict = await adjudicateScripture(PSALM_51_3, { ...inJohn, orChapter: psalm }, { preferEsv: false });
+    expect(verdict).toMatchObject({ kind: 'verbatim', verseStart: 3, switchedTo: psalm });
+  });
+
+  it('leaves the reading alone when the sentence matches neither', async () => {
+    const verdict = await adjudicateScripture('Dat lezen we ook elders trouwens.', { ...inJohn, orChapter: psalm }, { preferEsv: false });
+    expect(verdict.kind).toBe('ended');
   });
 });

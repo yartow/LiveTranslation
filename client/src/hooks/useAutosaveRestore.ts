@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
  * Autosave: the segments live only in the page, so write them to IndexedDB at
  * most every 3 s while they change (a timer that is already pending is not
  * reset — continuous live updates must not postpone the save forever) and once
- * more when the page is hidden/closed. On load, an autosave from an earlier
+ * more when the page is hidden/closed or left. On load, an autosave from an earlier
  * page is offered (`restoreOffer`). Until the operator answers it nothing is
  * saved: the record is the one copy of the earlier session, and a new recording
  * would overwrite it. Restoring after rows have appeared puts the old rows in front.
@@ -39,9 +39,15 @@ export function useAutosaveRestore(
     if (!hadRowsRef.current || autosaveTimerRef.current) return;
     autosaveTimerRef.current = setTimeout(() => { autosaveTimerRef.current = null; saveNow(); }, 3000);
   }, [state, saveNow, offerOpen]);
+  // Also on unmount: going to another page of the app fires no pagehide, and the newest rows would be
+  // the ones the pending timer had not written yet.
   useEffect(() => {
     window.addEventListener('pagehide', saveNow);
-    return () => { window.removeEventListener('pagehide', saveNow); if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current); };
+    return () => {
+      window.removeEventListener('pagehide', saveNow);
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      saveNow();
+    };
   }, [saveNow]);
 
   const [restoreOffer, setRestoreOffer] = useState<AutosaveRecord | null>(null);

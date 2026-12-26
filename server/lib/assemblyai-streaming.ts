@@ -71,7 +71,11 @@ async function translateAndSend(session: TranscriptionSession, text: string, isF
     console.error('Translation error:', error);
     const msg = error instanceof Error ? error.message : 'Unknown error';
     sendDebug(session.clientWs, `Translation failed: ${msg}`, session.debugMode);
-    sendError(session.clientWs, 'Translation failed');
+    // The words were recognised: they reach the page untranslated rather than not at all.
+    if (session.clientWs.readyState === WsWebSocket.OPEN) {
+      session.clientWs.send(JSON.stringify({ type: 'translation', original: text, translated: '', isFinal }));
+      session.clientWs.send(JSON.stringify({ type: 'translation_error', message: 'Translation failed' }));
+    }
   }
 }
 

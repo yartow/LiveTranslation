@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PipelineStats } from '../../client/src/lib/sermon/pipeline-stats.js';
+import { speechHeard, speechLost } from '../../client/src/lib/sermon/speech-alert.js';
 
 describe('PipelineStats — chunks', () => {
   it('measures the delay from sent to done, including chunks that produced no text', () => {
@@ -81,5 +82,34 @@ describe('PipelineStats — translation', () => {
     expect(s.snapshot(200_000).level).toBe('ok');
     expect(s.snapshot(200_000).translateErrors).toBe(3);
     expect(s.snapshot(700_000).translateErrors).toBe(0);
+  });
+});
+
+describe('PipelineStats — speech that could not be transcribed', () => {
+  it('is bad while it fails and ok once text comes back, keeping the count', () => {
+    const s = new PipelineStats();
+    s.speechLost(1000);
+    s.speechLost(2000);
+    expect(s.snapshot(3000)).toMatchObject({ level: 'bad', reason: 'speech is not being transcribed', speechLost: 2 });
+    s.speechHeard();
+    expect(s.snapshot(4000)).toMatchObject({ level: 'ok', speechLost: 2 });
+  });
+
+  it('does not stay red for ever after the recording ended on a failure', () => {
+    const s = new PipelineStats();
+    s.speechLost(1000);
+    expect(s.snapshot(11 * 60_000)).toMatchObject({ level: 'ok', speechLost: 0 });
+  });
+});
+
+describe('SpeechAlert', () => {
+  it('counts what was lost and stays after transcription works again', () => {
+    const first = speechLost(null, 'out of credit', 5000);
+    const second = speechLost(first, 'rate limit', 9000);
+    expect(second).toEqual({ failing: true, lost: 2, reason: 'rate limit', since: 5000 });
+    const recovered = speechHeard(second);
+    expect(recovered).toEqual({ ...second, failing: false });
+    expect(speechHeard(recovered)).toBe(recovered);
+    expect(speechHeard(null)).toBeNull();
   });
 });

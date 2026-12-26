@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { EMPTY_SERVICE_CONTEXT, type ServiceContext } from '@/lib/sermon/service-context';
-import { sanitizeSettings } from '@/lib/settings-validate';
+import { sanitizeSettings, migrateSermonLanguages } from '@/lib/settings-validate';
 import { TEXT_SIZE_DEFAULT, type CollapsedColumn } from '@/lib/sermon/layout';
 import { DEFAULT_LISTENER_LANGUAGES, type ListenerLanguageSettings } from '@/lib/listener-languages';
 import { OPENAI_TEXT_MODEL } from '@shared/openai-models';
@@ -45,8 +45,12 @@ export interface AppSettings {
   textDisplay: TextDisplay;
   theologicalGlossary: string;
   localWhisperModel: LocalWhisperModel;
+  // Live mode's languages
   defaultSourceLanguage: string;
   defaultTargetLanguage: string;
+  // Sermon mode's own pair: it is built around Dutch speech, Live mode's default is the other way round
+  sermonSourceLanguage: string;
+  sermonTargetLanguage: string;
   debugMode: boolean;
   // local Ollama
   ollamaBaseUrl: string;
@@ -127,6 +131,8 @@ export const defaultSettings: AppSettings = {
   localWhisperModel: 'tiny',
   defaultSourceLanguage: 'en',
   defaultTargetLanguage: 'nl',
+  sermonSourceLanguage: 'nl',
+  sermonTargetLanguage: 'en',
   debugMode: false,
   ollamaBaseUrl: 'http://localhost:11434',
   ollamaModel: 'qwen3.6:latest',
@@ -187,7 +193,7 @@ function loadSettings(): AppSettings {
     if (stored) keys = JSON.parse(stored);
   } catch {}
 
-  return sanitizeSettings({ ...defaultSettings, ...prefs, ...keys }, defaultSettings);
+  return sanitizeSettings({ ...defaultSettings, ...migrateSermonLanguages(prefs), ...keys }, defaultSettings);
 }
 
 export function useSettings() {
@@ -211,6 +217,8 @@ export function useSettings() {
           theologicalGlossary: next.theologicalGlossary,
           defaultSourceLanguage: next.defaultSourceLanguage,
           defaultTargetLanguage: next.defaultTargetLanguage,
+          sermonSourceLanguage: next.sermonSourceLanguage,
+          sermonTargetLanguage: next.sermonTargetLanguage,
           debugMode: next.debugMode,
           ollamaBaseUrl: next.ollamaBaseUrl,
           ollamaModel: next.ollamaModel,

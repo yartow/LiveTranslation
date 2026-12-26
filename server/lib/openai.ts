@@ -10,7 +10,10 @@ import { timeoutSignal } from './llm/timeout';
 import { meteredFetch } from './usage-meter';
 import { OPENAI_TEXT_MODEL, openAiTuning } from '../../shared/openai-models';
 
-const sharedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, fetch: meteredFetch('openai') });
+// Made on first use: the SDK throws without a key, and the server has to start without one so that
+// keys can be typed into Settings.
+let shared: OpenAI | undefined;
+const sharedClient = () => (shared ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, fetch: meteredFetch('openai') }));
 
 // LRU cache for per-user OpenAI clients. Keyed by SHA-256 of the API key so
 // raw keys are never stored as Map keys. Max 50 entries; oldest evicted first.
@@ -21,7 +24,7 @@ const clientCache = new Map<string, OpenAI>();
 // per-API-key client cache instead of constructing a fresh OpenAI client
 // per request.
 export function client(apiKey?: string): OpenAI {
-  if (!apiKey) return sharedClient;
+  if (!apiKey) return sharedClient();
   const hash = createHash('sha256').update(apiKey).digest('hex');
   if (clientCache.has(hash)) {
     const c = clientCache.get(hash)!;

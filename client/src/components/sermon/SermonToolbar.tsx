@@ -46,9 +46,6 @@ interface SermonToolbarProps {
   /** "Send to listeners" switch — independent of recording and of auto-translate. */
   listenersEnabled: boolean;
   onToggleListeners: () => void;
-  /** Rows being translated right now; the Stop button shows while there are any. */
-  translatingCount: number;
-  onStopTranslating: () => void;
   /** "Today's service" (Actions → Service, ServiceContextDialog): the toolbar only needs to know whether it is filled in. */
   serviceContext: ServiceContext;
   onOpenService: () => void;
@@ -65,8 +62,36 @@ interface SermonToolbarProps {
   onChangeTextSize: (direction: 1 | -1) => void;
 }
 
-function ToggleChip({ on, onClick, icon, label, title, testId }: {
-  on: boolean; onClick: () => void; icon: React.ReactNode; label: string; title: string; testId: string;
+// Nothing in this toolbar may appear, disappear or change width while the page is in use: the row wraps, so a
+// button that grows pushes its neighbours away from under the pointer. Hence the two helpers below, and why
+// "Stop translating" lives in the grid's column header (SegmentGrid.tsx).
+
+/** Icon and label, in the width of the longest of `all`: a switch that changes its words stays the same size. */
+function StableLabel({ icon, label, all }: { icon: React.ReactNode; label: string; all: string[] }) {
+  return (
+    <span className="grid justify-items-center">
+      {all.map(text => (
+        <span key={text} className={'col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap' + (text === label ? '' : ' invisible')}>
+          {icon}
+          {text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A count on the corner of a button, outside its layout. */
+function CountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="absolute -top-1.5 -right-1.5 h-4 min-w-[1rem] px-1 rounded-full bg-primary text-primary-foreground text-[10px] leading-4 font-semibold tabular-nums text-center pointer-events-none">
+      {count > 999 ? '999+' : count}
+    </span>
+  );
+}
+
+function ToggleChip({ on, onClick, icon, labels, title, testId }: {
+  on: boolean; onClick: () => void; icon: React.ReactNode; labels: { on: string; off: string }; title: string; testId: string;
 }) {
   return (
     <button
@@ -76,14 +101,13 @@ function ToggleChip({ on, onClick, icon, label, title, testId }: {
       title={title}
       data-testid={testId}
       className={
-        'inline-flex items-center gap-1.5 h-8 rounded-full border px-3 text-xs font-medium transition-colors ' +
+        'inline-flex items-center h-8 rounded-full border px-3 text-xs font-medium transition-colors ' +
         (on
           ? 'border-green-600/40 bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/20'
           : 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25')
       }
     >
-      {icon}
-      {label}
+      <StableLabel icon={icon} label={on ? labels.on : labels.off} all={[labels.on, labels.off]} />
     </button>
   );
 }
@@ -92,13 +116,13 @@ export default function SermonToolbar({
   isRecording, isProcessing, isPaused, onTogglePause, onToggleRecording, dirtyCount, onRefreshAll, onAddRow, onSaveMarkdown, onSummary, onAddLyrics,
   autoTranslate, onToggleAutoTranslate, maxLatencySecs, onChangeMaxLatencySecs,
   saveRecording, saveRecordingForced, onToggleSaveRecording, saveRecordingProblem,
-  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, translatingCount, onStopTranslating, serviceContext, onOpenService, onOpenShortcuts, onOpenStats, onAnalyseService, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
+  listenerCount, listenersByLang, listenersEnabled, onToggleListeners, serviceContext, onOpenService, onOpenShortcuts, onOpenStats, onAnalyseService, suggestions, onAddSuggestion, onDismissSuggestion, isMac, textSize, onChangeTextSize,
 }: SermonToolbarProps) {
   const refreshHint = isMac ? '⌘⇧⏎' : 'Ctrl+Shift+Enter';
   const [isListenerPopoverOpen, setIsListenerPopoverOpen] = useState(false);
 
   return (
-    <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-border bg-background">
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border bg-background" data-testid="sermon-toolbar">
       <button
         onClick={onToggleRecording}
         disabled={isProcessing && !isRecording}
@@ -115,20 +139,19 @@ export default function SermonToolbar({
           : isRecording ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
       </button>
 
-      {isRecording && (
-        <button
-          onClick={onTogglePause}
-          data-testid="button-sermon-pause"
-          aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
-          title={`${isPaused ? 'Resume recording' : 'Pause recording'} (${shortcutHint('togglePause', isMac)})`}
-          className={
-            'inline-flex items-center justify-center h-9 w-9 rounded-full border transition-colors ' +
-            (isPaused ? 'bg-amber-500 border-amber-500 text-white' : 'border-input bg-background text-foreground hover:bg-accent')
-          }
-        >
-          {isPaused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5 fill-current" />}
-        </button>
-      )}
+      <button
+        onClick={onTogglePause}
+        disabled={!isRecording}
+        data-testid="button-sermon-pause"
+        aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
+        title={isRecording ? `${isPaused ? 'Resume recording' : 'Pause recording'} (${shortcutHint('togglePause', isMac)})` : 'Pause works while a recording is running'}
+        className={
+          'inline-flex items-center justify-center h-9 w-9 rounded-full border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ' +
+          (isPaused ? 'bg-amber-500 border-amber-500 text-white' : 'border-input bg-background text-foreground enabled:hover:bg-accent')
+        }
+      >
+        {isPaused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5 fill-current" />}
+      </button>
 
       <Button
         variant="outline"
@@ -139,22 +162,10 @@ export default function SermonToolbar({
         title={`Re-translate all changed segments (${refreshHint})`}
       >
         <RefreshCw className="w-3.5 h-3.5" />
-        Refresh {dirtyCount > 0 && `(${dirtyCount})`}
+        Refresh
+        <CountBadge count={dirtyCount} />
         <kbd className="ml-1 hidden sm:inline text-[10px] text-muted-foreground border rounded px-1 py-0.5">{refreshHint}</kbd>
       </Button>
-
-      {translatingCount > 0 && (
-        <Button
-          variant="destructive"
-          size="sm"
-          onClick={onStopTranslating}
-          data-testid="button-stop-translating"
-          title="Cancel the translations that are running now (no more tokens are spent on them)"
-        >
-          <Square className="w-3.5 h-3.5 fill-current" />
-          Stop translating ({translatingCount})
-        </Button>
-      )}
 
       <Button
         variant="outline"
@@ -210,7 +221,7 @@ export default function SermonToolbar({
         on={autoTranslate}
         onClick={() => onToggleAutoTranslate(!autoTranslate)}
         icon={<Languages className="w-3.5 h-3.5" />}
-        label={autoTranslate ? 'Auto-translate on' : 'Auto-translate off'}
+        labels={{ on: 'Auto-translate on', off: 'Auto-translate off' }}
         title={`${autoTranslate ? 'Click to stop translating automatically (you can type translations by hand)' : 'Click to resume automatic translation'} (${shortcutHint('toggleAutoTranslate', isMac)})`}
         testId="toggle-auto-translate"
       />
@@ -219,7 +230,7 @@ export default function SermonToolbar({
         on={listenersEnabled}
         onClick={onToggleListeners}
         icon={<Send className="w-3.5 h-3.5" />}
-        label={listenersEnabled ? 'Sending to listeners' : 'Listeners paused'}
+        labels={{ on: 'Sending to listeners', off: 'Listeners paused' }}
         title={`${listenersEnabled ? 'Click to stop sending text to the listeners’ phones' : 'Click to resume — everything written meanwhile is sent at once'} (${shortcutHint('toggleListeners', isMac)})`}
         testId="toggle-listeners"
       />
@@ -238,7 +249,7 @@ export default function SermonToolbar({
         }
         data-testid="toggle-save-recording"
         className={
-          'inline-flex items-center gap-1.5 h-8 rounded-full border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed ' +
+          'inline-flex items-center h-8 rounded-full border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed ' +
           (saveRecording && saveRecordingProblem
             ? 'border-amber-500 bg-amber-500 text-white'
             : saveRecording
@@ -246,8 +257,11 @@ export default function SermonToolbar({
             : 'border-input text-muted-foreground hover:bg-accent')
         }
       >
-        <Circle className={'w-3 h-3' + (saveRecording && !saveRecordingProblem ? ' fill-current' : '')} />
-        {!saveRecording ? 'Not saving' : saveRecordingProblem ? 'NOT saved!' : 'Saving recording'}
+        <StableLabel
+          icon={<Circle className={'w-3 h-3' + (saveRecording && !saveRecordingProblem ? ' fill-current' : '')} />}
+          label={!saveRecording ? 'Not saving' : saveRecordingProblem ? 'NOT saved!' : 'Saving recording'}
+          all={['Not saving', 'NOT saved!', 'Saving recording']}
+        />
       </button>
 
       <div className="flex items-center gap-2">
@@ -283,7 +297,7 @@ export default function SermonToolbar({
           <Button variant="outline" size="sm" data-testid="button-actions" title="Service details, save the transcript, summary, keyboard shortcuts">
             <MoreHorizontal className="w-3.5 h-3.5" />
             Actions
-            {!isEmptyServiceContext(serviceContext) && <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-label="Service details filled in" />}
+            {!isEmptyServiceContext(serviceContext) && <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-green-500" aria-label="Service details filled in" />}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" data-testid="actions-menu">
@@ -326,7 +340,8 @@ export default function SermonToolbar({
             title="Listener address"
           >
             <Users className="w-3.5 h-3.5" />
-            Listeners {listenerCount > 0 && `(${listenerCount})`}
+            Listeners
+            <CountBadge count={listenerCount} />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80">

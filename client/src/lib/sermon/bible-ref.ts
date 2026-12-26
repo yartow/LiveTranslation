@@ -253,7 +253,8 @@ export function findBibleRef(text: string, fromIndex = 0): BibleRef | null {
     let j = bookMatch.nextIndex;
     if (j >= tokens.length) continue;
 
-    if (bareWord(tokens[j].norm) === 'hoofdstuk') j++;
+    const saidChapter = bareWord(tokens[j].norm) === 'hoofdstuk';
+    if (saidChapter) j++;
     if (j >= tokens.length) continue;
 
     const inline = parseInlineChapterVerse(tokens[j].text);
@@ -283,6 +284,14 @@ export function findBibleRef(text: string, fromIndex = 0): BibleRef | null {
         verseEnd = range.verseEnd;
         endTokenIndex = range.endTokenIndex;
       }
+    }
+
+    // "Johannes, een van de twaalf" / "Lukas twee keer" are prose, not a chapter. Only without "hoofdstuk"
+    // and without a verse; "één" (accented) is meant as the number.
+    if (!saidChapter && verseStart === null && !/^\d+$/.test(chapterToken)) {
+      const article = /^\W*een\W*$/i.test(tokens[endTokenIndex].text);
+      const nextWord = endTokenIndex + 1 < tokens.length ? bareWord(tokens[endTokenIndex + 1].norm) : '';
+      if (article || nextWord === 'van' || nextWord === 'keer') continue;
     }
 
     return buildRef(bookMatch.bookNumber, chapter, verseStart, verseEnd, text, tokens[i].start, tokens[endTokenIndex].end);

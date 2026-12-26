@@ -49,6 +49,9 @@ export interface SermonIngestArgs {
   onSessionStart?: () => void;
   /** The server's answer on whether the recording is being saved, and where. */
   onArchiveState?: (state: ArchiveState) => void;
+  /** A stretch of speech could not be transcribed / text came back again. */
+  onSpeechLost: (reason: string) => void;
+  onSpeechHeard: () => void;
   /** Non-fatal heads-up (e.g. the chosen mic was missing and the default was used). */
   onNotice?: (message: string) => void;
   /** Feeds the audio bar's pipeline-health popover (lib/sermon/pipeline-stats.ts). */
@@ -63,11 +66,6 @@ const CAP_TICK_MS = 250;
 // How much of the already-transcribed text is fed back to Whisper as its
 // prompt for the next chunk (server trims further, see buildWhisperPrompt).
 const WHISPER_CONTEXT_CHARS = 300;
-
-// Folded into every live row id. Rows can outlive a page load (the autosave restores them), and
-// the session/sequence counters below restart at 0 on every load — without this a restored
-// `live-1-0` would collide with the next recording's first row and APPEND_SEGMENT would refuse it.
-const PAGE_NONCE = Date.now().toString(36);
 
 /**
  * Wires ChunkBasedTranscription (outputMode:'correct-only', VAD chunking,
@@ -96,6 +94,11 @@ export function useSermonIngest(args: SermonIngestArgs) {
   const tokenToIdRef = useRef(new Map<string, string>());
   // When the microphone was really recording (pauses left out) — the Stats dialog's "Duration of recording".
   const activityRef = useRef(new ActivityTracker());
+  // Folded into every live row id. Rows outlive this hook: the autosave restores them after a reload,
+  // and also after a visit to another page of the app, which mounts this page anew. The counters below
+  // restart at 0 each time, so without this a restored `live-…-1-0` would collide with the next
+  // recording's first row, and APPEND_SEGMENT would refuse it: the words were silently lost.
+  const [mountNonce] = useState(() => Date.now().toString(36));
   const liveSeqRef = useRef(0);
   // Bumped on every start() and folded into every live id — this is what
   // stops a stop/restart within the same page load from re-emitting `live-0`
@@ -112,7 +115,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
     return { startTime: Math.max(0, end - durationMs), endTime: end };
   }, []);
 
-  const nextLiveId = useCallback(() => `live-${PAGE_NONCE}-${liveSessionRef.current}-${liveSeqRef.current++}`, []);
+  const nextLiveId = useCallback(() => `live-${mountNonce}-${liveSessionRef.current}-${liveSeqRef.current++}`, [mountNonce]);
 
   // If the human has taken over the open provisional row (edited it), hand it
   // over in the ingest buffer too, so the text that row already shows isn't
@@ -261,7 +264,11 @@ export function useSermonIngest(args: SermonIngestArgs) {
       // Sermon mode doesn't surface the pre-correction partial as its own UI
       // element — the corrected text (onTranslation, outputMode:'correct-only')
       // is the only thing that becomes a segment.
-      onRawTranscript: () => {},
+      onRawTranscript: () => {
+        if (!isCurrent()) return;
+        argsRef.current.pipelineStats?.speechHeard();
+        argsRef.current.onSpeechHeard();
+      },
       onTranslation: (original, _translated, chunkIndex, lowWords) => {
         if (!isCurrent()) return;
         argsRef.current.confidenceStore?.add(lowWords);
@@ -269,7 +276,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
       },
       onError: (message) => {
         if (!isCurrent()) return;
-        // A failed chunk or a dropped socket doesn't end the capture (it reconnects): the toolbar
+        // A dropped socket doesn't end the capture (it reconnects): the toolbar
         // must keep showing Stop, or the next Record would start a second recording.
         const stillRecording = !!backend?.active && backendRef.current === backend;
         argsRef.current.onError(message, stillRecording);
@@ -278,6 +285,12 @@ export function useSermonIngest(args: SermonIngestArgs) {
         setIsRecording(false);
         setIsPaused(false);
         setIsProcessing(false);
+      },
+      // Also while draining after Stop: those last words are lost just the same.
+      onChunkError: (message) => {
+        if (!isCurrent()) return;
+        argsRef.current.pipelineStats?.speechLost(Date.now());
+        argsRef.current.onSpeechLost(message);
       },
       onClose: () => {
         if (!isCurrent()) return;

@@ -23,12 +23,18 @@ export const SERMON_MAX_REFERENCE_HINT_LEN = 60;
 function parseReadingCandidate(value: unknown): TranslateItemInput['readingCandidate'] | null | 'invalid' {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'object') return 'invalid';
-  const { bookNumber, chapter, verse } = value as Record<string, unknown>;
+  const { bookNumber, chapter, verse, wholeChapter, orChapter } = value as Record<string, unknown>;
   const isPositiveInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
   if (!isPositiveInt(bookNumber) || bookNumber > 66) return 'invalid';
   if (!isPositiveInt(chapter) || chapter > 999) return 'invalid';
   if (!isPositiveInt(verse) || verse > 999) return 'invalid';
-  return { bookNumber, chapter, verse };
+  let other: { bookNumber: number; chapter: number } | undefined;
+  if (orChapter !== undefined && orChapter !== null) {
+    const o = orChapter as Record<string, unknown>;
+    if (!isPositiveInt(o.bookNumber) || o.bookNumber > 66 || !isPositiveInt(o.chapter) || o.chapter > 999) return 'invalid';
+    other = { bookNumber: o.bookNumber, chapter: o.chapter };
+  }
+  return { bookNumber, chapter, verse, ...(wholeChapter === true ? { wholeChapter } : {}), ...(other ? { orChapter: other } : {}) };
 }
 
 export interface ParsedSermonItems {

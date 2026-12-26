@@ -290,8 +290,29 @@ describe('ListenerRoom — translating for the phones that read a language', () 
     state.impl = async (req) => req.texts.map(t => `[hi] ${t}`);
     operator({ type: 'publish', lines: [line('b', 1, 'World')] });
     await flush(1000);
-    expect(updates(hi, 'hi').pop()).toEqual(line('b', 1, '[hi] World'));
+    expect(updates(hi, 'hi')).toContainEqual(line('b', 1, '[hi] World'));
+    // The line those phones got in English meanwhile is translated after all.
+    expect(updates(hi, 'hi').pop()).toEqual(line('a', 0, '[hi] Hello'));
     expect(operatorMsgs.filter(m => m.type === 'translationStatus').pop()).toEqual({ type: 'translationStatus', lang: 'hi', ok: true });
+  });
+
+  it('asks only once more for a line that keeps failing on its own', async () => {
+    const { operator, addPhone, state, calls, flush } = setup();
+    operator({ type: 'config', enabled: ['hi'] });
+    addPhone('hi1', 'hi');
+    state.impl = async (req) => {
+      if (req.texts.includes('Broken')) throw new Error('unusable reply');
+      return req.texts.map(t => `[hi] ${t}`);
+    };
+    const asked = () => calls.filter(c => c.texts.includes('Broken')).length;
+    operator({ type: 'publish', lines: [line('a', 0, 'Broken')] });
+    await flush(1000);
+    expect(asked()).toBe(2); // original + one retry
+    for (const [id, index] of [['b', 1], ['c', 2], ['d', 3]] as const) {
+      operator({ type: 'publish', lines: [line(id, index, `Fine ${id}`)] });
+      await flush(1000);
+    }
+    expect(asked()).toBe(4); // one more round after the first recovery, none after the later ones
   });
 
   it('falls back to one call per line when a batch reply is unusable', async () => {

@@ -21,6 +21,8 @@ export interface PipelineSnapshot {
   /** Translate failures in the last 10 minutes, of which rate-limit (429) ones. */
   translateErrors: number;
   rateLimited: number;
+  /** Stretches of speech that could not be transcribed, in the last 10 minutes. */
+  speechLost: number;
   level: HealthLevel;
   /** Why the level is not 'ok', in words (empty when ok). */
   reason: string;
@@ -51,6 +53,8 @@ export class PipelineStats {
   private reconnectCount = 0;
   private translateMs: number[] = [];
   private errors: Array<{ at: number; rateLimited: boolean }> = [];
+  private lostAt: number[] = [];
+  private speechFailing = false;
   // Whole-page totals for the service record (the fields above only hold the recent past).
   private allDelays: number[] = [];
   private totals = { translations: 0, translationFailures: 0, failedRows: 0, rateLimited: 0, micFailovers: 0 };
@@ -72,6 +76,15 @@ export class PipelineStats {
   }
 
   reconnecting(): void { this.reconnectCount++; }
+
+  /** A chunk could not be transcribed: that stretch of speech is gone. */
+  speechLost(now: number): void {
+    this.lostAt.push(now);
+    this.speechFailing = true;
+  }
+
+  /** Text came back for a chunk. */
+  speechHeard(): void { this.speechFailing = false; }
 
   translateOk(ms: number): void {
     this.totals.translations++;
@@ -111,7 +124,7 @@ export class PipelineStats {
   }
 
   /** A new recording: nothing from the last one is still pending. */
-  resetPending(): void { this.pending.clear(); }
+  resetPending(): void { this.pending.clear(); this.speechFailing = false; }
 
   snapshot(now: number): PipelineSnapshot {
     this.errors = this.errors.filter(e => now - e.at <= WINDOW_MS);
@@ -131,6 +144,9 @@ export class PipelineStats {
     if (backlog >= BAD_BACKLOG) raise('bad', `${backlog} chunks waiting for the server`);
     if (oldestPendingMs > BAD_DELAY_MS || (lastDelay ?? 0) > BAD_DELAY_MS) raise('bad', 'transcription is far behind');
     if (recentErrors >= BAD_RECENT_TRANSLATE_ERRORS) raise('bad', `${recentErrors} translation errors in the last 2 minutes`);
+    this.lostAt = this.lostAt.filter(at => now - at <= WINDOW_MS);
+    const failingNow = this.speechFailing && this.lostAt.length > 0;
+    if (failingNow) { level = 'bad'; reason = 'speech is not being transcribed'; }
 
     return {
       chunkDelayLastMs: lastDelay,
@@ -142,6 +158,7 @@ export class PipelineStats {
       translateMedianMs: median(this.translateMs),
       translateErrors: this.errors.length,
       rateLimited: this.errors.filter(e => e.rateLimited).length,
+      speechLost: this.lostAt.length,
       level,
       reason,
     };

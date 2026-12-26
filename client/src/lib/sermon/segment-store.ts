@@ -11,6 +11,7 @@
 
 import { type Segment, type SegmentStatus, type GlossaryWarning, type ScriptureInfo, type LyricsInfo, hashText, isDirty, createSegment } from './segment-model';
 import { ensureHeading, stripMarkdown, sameWords } from './markdown';
+import { mightBeSongLink } from './lyrics';
 
 /**
  * Tracks an in-progress Bible reading across segments (spec "Bijbelcitaten"
@@ -30,10 +31,16 @@ export interface ActiveReading {
   matched: boolean;
   /** Non-matching segments seen since the announcement (only counted while !matched). */
   misses: number;
+  /** Started by a chapter alone ("Jesaja 7"): verses may be skipped, so it survives CHAPTER_GRACE_SEGMENTS non-matching segments, also after a match. */
+  wholeChapter?: boolean;
+  /** Another chapter named while this reading runs; it takes over when this one ends (or on a verbatim verse of it). */
+  alsoNamed?: { bookNumber: number; chapter: number };
 }
 
 /** How many segments after an announcement may fail to match before the reading is dropped — the announcement itself plus a little commentary ("laten we dat nog gaan lezen") before the text. */
 export const READING_GRACE_SEGMENTS = 3;
+/** Longer, for a reading known only by its chapter: there is often some explanation before and between the verses. */
+export const CHAPTER_GRACE_SEGMENTS = 6;
 
 export interface SegmentStoreState {
   ids: string[];
@@ -103,9 +110,13 @@ export type SegmentAction =
   // Scripture pipeline (see ActiveReading above and CLAUDE.md "Scripture pipeline").
   | { type: 'APPLY_SCRIPTURE'; id: string; text: string; reference: string; version: ScriptureInfo['version']; requestHash: string }
   | { type: 'CLEAR_SCRIPTURE'; id: string; now: number }
-  | { type: 'SET_ACTIVE_READING'; bookNumber: number; chapter: number; verse: number; matched?: boolean }
+  | { type: 'SET_ACTIVE_READING'; bookNumber: number; chapter: number; verse: number; matched?: boolean; wholeChapter?: boolean }
   | { type: 'NOTE_READING_MISS' }
+  | { type: 'NOTE_CHAPTER_NAMED'; bookNumber: number; chapter: number }
   | { type: 'CLEAR_ACTIVE_READING' }
+  // The operator asks for a new machine translation of a row they had written themselves: their text stays on
+  // screen until the new one arrives, so a failed call loses nothing.
+  | { type: 'RELEASE_TARGET'; id: string }
   | { type: 'CLEAR_ALL'; sessionId: string }
   // The operator removes rows (Dutch and English together); one level of undo.
   | { type: 'DELETE_SEGMENTS'; ids: string[] }
@@ -369,6 +380,12 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
       });
     }
 
+    case 'RELEASE_TARGET': {
+      const seg = state.byId[action.id];
+      if (!seg || !seg.manualOverride) return state;
+      return replace(state, action.id, { ...seg, manualOverride: false, translatedHash: null, status: 'EDITED', error: undefined });
+    }
+
     case 'MARK_TRANSLATING': {
       let byId = state.byId;
       let changed = false;
@@ -459,17 +476,31 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
       });
     }
 
-    case 'SET_ACTIVE_READING':
+    case 'SET_ACTIVE_READING': {
+      // Moving on within the same chapter keeps the other chapter that was named; anything else drops it.
+      const prev = state.activeReading;
+      const alsoNamed = prev && prev.bookNumber === action.bookNumber && prev.chapter === action.chapter ? prev.alsoNamed : undefined;
       return {
         ...state,
-        activeReading: { bookNumber: action.bookNumber, chapter: action.chapter, nextVerse: action.verse, matched: action.matched ?? false, misses: 0 },
+        activeReading: { bookNumber: action.bookNumber, chapter: action.chapter, nextVerse: action.verse, matched: action.matched ?? false, misses: 0, ...(action.wholeChapter ? { wholeChapter: true } : {}), ...(alsoNamed ? { alsoNamed } : {}) },
       };
+    }
+
+    case 'NOTE_CHAPTER_NAMED':
+      if (!state.activeReading) return state;
+      return { ...state, activeReading: { ...state.activeReading, alsoNamed: { bookNumber: action.bookNumber, chapter: action.chapter } } };
 
     case 'NOTE_READING_MISS': {
       const reading = state.activeReading;
       if (!reading) return state;
       // A matched reading that stops matching has ended; an announced-but-unmatched one gets a grace period.
-      if (reading.matched || reading.misses + 1 >= READING_GRACE_SEGMENTS) return { ...state, activeReading: null };
+      const grace = reading.wholeChapter ? CHAPTER_GRACE_SEGMENTS : READING_GRACE_SEGMENTS;
+      if ((reading.matched && !reading.wholeChapter) || reading.misses + 1 >= grace) {
+        const next: ActiveReading | null = reading.alsoNamed
+          ? { ...reading.alsoNamed, nextVerse: 1, matched: false, misses: 0, wholeChapter: true }
+          : null;
+        return { ...state, activeReading: next };
+      }
       return { ...state, activeReading: { ...reading, misses: reading.misses + 1 } };
     }
 
@@ -533,8 +564,11 @@ export function selectOrdered(state: SegmentStoreState): Segment[] {
  * Rows with nothing to translate: one added by hand (SermonMode's "Add row") whose Dutch is
  * still blank. It is "dirty" by hash (no translation yet) but there is no text to send.
  */
+/** An "Add lyrics" row that holds no more than the song link it is waiting for. */
+const awaitsSongLink = (seg: Segment, text: string): boolean => seg.lyrics?.part === 'pending' && mightBeSongLink(text);
+
 /** Nothing to translate: no Dutch yet, or an "Add lyrics" row still waiting for its song link. */
-export const hasNoSource = (seg: Segment): boolean => !seg.sourceText.trim() || seg.lyrics?.part === 'pending';
+export const hasNoSource = (seg: Segment): boolean => !seg.sourceText.trim() || awaitsSongLink(seg, seg.sourceText);
 
 export function selectDirtyIds(state: SegmentStoreState): string[] {
   return state.ids.filter(id => !hasNoSource(state.byId[id]) && isDirty(state.byId[id]));
@@ -581,7 +615,8 @@ export function selectTranslatable(state: SegmentStoreState, cfg: TranslatableCo
     // get re-queued every tick indefinitely, hammering the server rate
     // limiter and starving every other segment's translation too. Retrying
     // an ERROR row is a deliberate human action (the AlertCircle button in
-    // SegmentRow.tsx) or part of a manual "Refresh all" (selectDirtyIds).
+    // SegmentRow.tsx), part of a manual "Refresh all" (selectDirtyIds), or the
+    // paced retry in retry-failed.ts.
     if (seg.manualOverride || seg.status === 'TRANSLATING' || seg.status === 'ERROR') return false;
     // A live row is still growing (ingest-buffer's early display keeps one open
     // for the whole block) — translating its half-sentence would be redone, and
@@ -664,7 +699,7 @@ export function selectPublishableLines(state: SegmentStoreState): PublishableLin
   const lines: PublishableLine[] = [];
   for (const id of state.ids) {
     const seg = state.byId[id];
-    if (!seg.translatedText.trim() || seg.lyrics?.part === 'pending') continue;
+    if (!seg.translatedText.trim() || awaitsSongLink(seg, seg.translatedText)) continue;
     if (seg.status !== 'TRANSLATED' && seg.status !== 'SCRIPTURE' && !seg.manualOverride) continue;
     // A song's title row is a heading on the phones and in the saved transcript.
     const text = seg.lyrics?.part === 'title' ? ensureHeading(seg.translatedText) : seg.translatedText;

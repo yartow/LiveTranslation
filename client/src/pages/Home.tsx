@@ -339,6 +339,23 @@ export default function Home() {
     localStorage.setItem('theme', next ? 'dark' : 'light');
   };
 
+  // Leaving for another page ends the recording: nothing on that page could stop it.
+  const goneRef = useRef(false);
+  const stoppingRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      const backend = backendRef.current;
+      if (!backend || stoppingRef.current) return;
+      backendRef.current = null;
+      backend.stop().catch(() => {});
+      stopMonitoring();
+      wakeLockRef.current?.release().catch(() => {});
+      toast({ title: 'Live recording stopped', description: 'What was said is in Session History on the Live page.' });
+    };
+  }, [stopMonitoring, toast]);
+
   const startRecording = useCallback(async () => {
     // ── Pre-flight API key validation ─────────────────────────────────────────
     if (settings.translationProvider === 'claude' && !settings.anthropicApiKey?.trim()) {
@@ -372,8 +389,28 @@ export default function Home() {
 
       const chunkDurSecs = chunkDurationSecs;
 
+      // Saved to Session History as it grows, not only at Stop: reloading or closing the page loses nothing.
+      const historyId = crypto.randomUUID();
+      const startedAt = Date.now();
+      const keepInHistory = () => {
+        const segments = transcriptionSegmentsRef.current;
+        if (segments.length === 0) return;
+        saveSession({
+          id: historyId,
+          createdAt: startedAt,
+          sourceLanguage: sourceLanguageRef.current,
+          targetLanguage: targetLanguageRef.current,
+          originalText: segments.map(s => s.original).join(' '),
+          translatedText: segments.map(s => s.translated).filter(Boolean).join(' '),
+          sessionCost: sessionCostRef.current,
+          transcriptionProvider: settings.transcriptionProvider,
+          translationProvider: settings.translationProvider,
+        }).catch(() => {});
+      };
+
       const events = {
         onReady: () => {
+          if (goneRef.current) return; // the page was left while this was starting
           setModelLoadProgress(0);
           const desc = settings.transcriptionProvider === 'browser'
             ? 'Browser speech recognition is active. Speak clearly.'
@@ -400,9 +437,12 @@ export default function Home() {
           // Keep Whisper context up-to-date for the next chunk
           backendRef.current?.setPreviousTranscript?.(newOriginal.slice(-300));
 
-          setSubtitlePrevious(subtitleCurrentRef.current);
-          subtitleCurrentRef.current = translated;
-          setSubtitleCurrent(translated);
+          // An untranslated sentence leaves the subtitles as they are.
+          if (translated) {
+            setSubtitlePrevious(subtitleCurrentRef.current);
+            subtitleCurrentRef.current = translated;
+            setSubtitleCurrent(translated);
+          }
 
           // Rough cost estimate based on chars processed
           const s = settingsRef.current;
@@ -412,6 +452,12 @@ export default function Home() {
           const whisperCost = s.transcriptionProvider === 'whisper' ? 0.006 * (chunkDurSecs / 60) : 0;
           sessionCostRef.current += chars * llmRate + whisperCost;
           setSessionCost(sessionCostRef.current);
+          keepInHistory();
+        },
+        onTranslationError: (message: string) => {
+          console.error('Translation error:', message);
+          if (settings.debugMode) addDebugLog(`Translation error: ${message}`);
+          toast({ title: 'Not translated', description: `${message}. The words are kept in the original text.`, variant: 'destructive' });
         },
         onDebug: (message: string) => { addDebugLog(message); },
         onError: (message: string) => {
@@ -427,23 +473,7 @@ export default function Home() {
           stopMonitoring();
           wakeLockRef.current?.release().catch(() => {});
           wakeLockRef.current = null;
-          // Auto-save completed session to IndexedDB
-          const segments = transcriptionSegmentsRef.current;
-          if (segments.length > 0) {
-            const orig = segments.map(s => s.original).join(' ');
-            const trans = segments.map(s => s.translated).join(' ');
-            saveSession({
-              id: crypto.randomUUID(),
-              createdAt: Date.now(),
-              sourceLanguage,
-              targetLanguage,
-              originalText: orig,
-              translatedText: trans,
-              sessionCost: sessionCostRef.current,
-              transcriptionProvider: settings.transcriptionProvider,
-              translationProvider: settings.translationProvider,
-            }).catch(() => {});
-          }
+          keepInHistory();
         },
         onStreamReady: (stream: MediaStream) => {
           startMonitoring(stream);
@@ -537,6 +567,9 @@ export default function Home() {
         );
       }
 
+      // The page was left while the microphone was still starting.
+      if (goneRef.current) { await backend.stop(); return; }
+
       // Prevent screen from sleeping during a 45-min sermon
       if ('wakeLock' in navigator) {
         try {
@@ -547,6 +580,7 @@ export default function Home() {
       setIsProcessing(false);
     } catch (error) {
       console.error('Error starting recording:', error);
+      if (goneRef.current) return;
       setIsRecording(false);
       setIsProcessing(false);
       toast({
@@ -567,7 +601,9 @@ export default function Home() {
     wakeLockRef.current = null;
 
     if (backendRef.current) {
+      stoppingRef.current = true;
       await backendRef.current.stop();
+      stoppingRef.current = false;
       backendRef.current = null;
     }
 
