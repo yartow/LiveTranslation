@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeSettings } from '../../client/src/lib/settings-validate';
+import { sanitizeSettings, migrateSermonLanguages } from '../../client/src/lib/settings-validate';
 import { defaultSettings, type AppSettings } from '../../client/src/hooks/useSettings';
 
 /** What loadSettings does: defaults overlaid with whatever storage held. */
@@ -145,5 +145,30 @@ describe('sanitizeSettings', () => {
     const input = { ...defaultSettings, sermonMaxLatencySecs: 999 } as AppSettings;
     sanitizeSettings(input, defaultSettings);
     expect(input.sermonMaxLatencySecs).toBe(999);
+  });
+});
+
+describe('sermon mode languages', () => {
+  const pair = (stored: Record<string, unknown>) => {
+    const s = load(migrateSermonLanguages(stored as Partial<AppSettings>) as Record<string, unknown>);
+    return [s.sermonSourceLanguage, s.sermonTargetLanguage];
+  };
+
+  it('is Dutch to English on a new profile, while Live mode stays English to Dutch', () => {
+    expect(pair({})).toEqual(['nl', 'en']);
+    expect([load({}).defaultSourceLanguage, load({}).defaultTargetLanguage]).toEqual(['en', 'nl']);
+  });
+
+  it("does not take over Live mode's factory or a half-set pair", () => {
+    expect(pair({ defaultSourceLanguage: 'en', defaultTargetLanguage: 'nl' })).toEqual(['nl', 'en']);
+    expect(pair({ defaultSourceLanguage: 'nl', defaultTargetLanguage: 'nl' })).toEqual(['nl', 'en']);
+  });
+
+  it('keeps a pair chosen before the two modes were separate', () => {
+    expect(pair({ defaultSourceLanguage: 'nl', defaultTargetLanguage: 'de' })).toEqual(['nl', 'de']);
+  });
+
+  it('leaves its own saved pair alone when Live mode changes', () => {
+    expect(pair({ sermonSourceLanguage: 'nl', sermonTargetLanguage: 'en', defaultSourceLanguage: 'fr', defaultTargetLanguage: 'de' })).toEqual(['nl', 'en']);
   });
 });

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface LanguageSelectorProps {
@@ -43,14 +44,15 @@ export default function LanguageSelector({
   label = "Translate to",
   testId = "select-language"
 }: LanguageSelectorProps) {
+  const id = useId();
   return (
     <div className="space-y-2">
-      <label htmlFor="language-select" className="text-sm font-medium text-foreground">
+      <label htmlFor={id} className="text-sm font-medium text-foreground">
         {label}
       </label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger 
-          id="language-select"
+          id={id}
           className="h-12 w-full"
           data-testid={testId}
         >

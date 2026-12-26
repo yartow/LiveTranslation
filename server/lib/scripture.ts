@@ -13,7 +13,7 @@
 
 import { getDutchAnchors, getDutchVerseRange, getEnglishVerseRange, dutchToEnglishVerses, hasEnglishVersion, type EnglishVersion } from './bible-store';
 import { getBibleBooks } from './bible-books';
-import { similarity } from './text-similarity';
+import { similarity, isPartialReading, isPieceOf } from './text-similarity';
 import { fetchEsvPassage } from './esv-api';
 
 // A preacher often reads several verses in one breath before the segmenter
@@ -70,8 +70,10 @@ function resolveLocalVersion(requested: string | undefined): EnglishVersion {
  * Compares `spoken` (a segment's Dutch source text) against the Dutch anchor
  * verse(s) starting at `candidate`. Returns:
  *  - `verbatim` — substitute the exact English text (ESV via API, falling
- *    back to bundled KJV on any API failure — see esv-api.ts).
- *  - `paraphrase` — the preacher is alluding to / summarizing the passage;
+ *    back to bundled KJV on any API failure — see esv-api.ts). Only when the
+ *    whole of the verse(s) was said: the English cannot be cut to match a part.
+ *  - `paraphrase` — the preacher is alluding to / summarizing the passage, or
+ *    reading only part of a verse;
  *    translate his own words, using the English text only as register
  *    guidance for the model, never substituted directly (AC12).
  *  - `ended` — not a close enough match at all; the reading is over (or
@@ -97,34 +99,43 @@ async function adjudicatePassage(
   // The preacher may read from any Dutch translation we have (Statenvertaling
   // always, HSV/NBG when built) — score every one and keep the best window.
   const anchors = getDutchAnchors();
-  let best: { verseStart: number; verseEnd: number; sim: number } | null = null;
+  type Window = { verseStart: number; verseEnd: number; sim: number; dutch: string };
+  let best: Window | null = null;
+  /** The first window near the expected verse that what was said is a piece of. */
+  let piece: Window | null = null;
   // Strict `>` keeps the earliest start and the shortest span on a tie.
   /** Scores the windows starting at `verseStart`; false once that is past the chapter's end. */
-  const scoreFrom = (verseStart: number): boolean => {
+  const scoreFrom = (verseStart: number, lookForPiece = false): boolean => {
     let found = false;
     for (let span = 1; span <= MAX_WINDOW; span++) {
       const verseEnd = verseStart + span - 1;
       let windowSim = -1;
+      let windowDutch = '';
       for (const anchor of anchors) {
         const dutch = getDutchVerseRange(candidate.bookNumber, candidate.chapter, verseStart, verseEnd, anchor);
-        if (dutch) windowSim = Math.max(windowSim, similarity(spoken, dutch));
+        if (!dutch) continue;
+        const sim = similarity(spoken, dutch);
+        if (sim > windowSim) { windowSim = sim; windowDutch = dutch; }
+        if (lookForPiece && !piece && isPieceOf(spoken, dutch)) piece = { verseStart, verseEnd, sim, dutch };
       }
       if (windowSim < 0) break; // ran past the end of the chapter (or bible data isn't built) — no wider window to try
       found = true;
-      if (!best || windowSim > best.sim) best = { verseStart, verseEnd, sim: windowSim };
+      if (!best || windowSim > best.sim) best = { verseStart, verseEnd, sim: windowSim, dutch: windowDutch };
     }
     return found;
   };
 
-  for (let offset = 0; offset <= MAX_LOOKAHEAD; offset++) scoreFrom(candidate.verse + offset);
+  for (let offset = 0; offset <= MAX_LOOKAHEAD; offset++) scoreFrom(candidate.verse + offset, true);
   // Only a chapter is known: unless the verses expected next are a word-for-word hit, search all of it.
-  const nearSim = (best as { sim: number } | null)?.sim ?? 0;
+  const nearSim = (best as Window | null)?.sim ?? 0;
   if (candidate.wholeChapter && nearSim < VERBATIM_THRESHOLD) {
     for (let verseStart = 1; scoreFrom(verseStart); verseStart++);
   }
 
-  best = best as { verseStart: number; verseEnd: number; sim: number } | null;
-  if (!best || best.sim < PARAPHRASE_THRESHOLD) return { kind: 'ended' };
+  best = best as Window | null;
+  // Too little of the verse to score as that verse, but clearly taken from it: the reading goes on.
+  if (!best || best.sim < PARAPHRASE_THRESHOLD) best = piece as Window | null;
+  if (!best) return { kind: 'ended' };
 
   // The spoken verses are numbered as in the Dutch Bible; English numbering
   // differs in Psalms with a stand-alone title verse (see bible-store.ts). Every
@@ -133,7 +144,7 @@ async function adjudicatePassage(
   const en = dutchToEnglishVerses(candidate.bookNumber, candidate.chapter, best.verseStart, best.verseEnd);
   if (!en) return { kind: 'ended' }; // only the psalm title was read — no English verse to substitute
 
-  if (best.sim >= VERBATIM_THRESHOLD) {
+  if (best.sim >= VERBATIM_THRESHOLD && !isPartialReading(spoken, best.dutch)) {
     const local = resolveLocalVersion(opts.bibleVersion);
     let version: EnglishVersion = local;
     let text = local === 'KJV' ? '' : getEnglishVerseRange(candidate.bookNumber, candidate.chapter, en.start, en.end, local);
@@ -153,7 +164,7 @@ async function adjudicatePassage(
     return { kind: 'verbatim', verseStart: best.verseStart, verseEnd: best.verseEnd, text, version, reference };
   }
 
-  // Paraphrase band: guide the model toward the passage's register from local
+  // Paraphrase band, or part of a verse: guide the model toward the passage's register from local
   // text only — never an API call for a passage that's merely being alluded to.
   const guidanceVersion = resolveLocalVersion(opts.bibleVersion);
   const guidance = getEnglishVerseRange(candidate.bookNumber, candidate.chapter, en.start, en.end, guidanceVersion);

@@ -76,28 +76,28 @@ export function ApiKeysPage({ settings, onUpdate }: SettingsPageProps) {
 
 // ── Languages ──
 
+const LANGUAGE_SETTINGS = [
+  { id: 'sermon-source-language', key: 'sermonSourceLanguage' },
+  { id: 'sermon-target-language', key: 'sermonTargetLanguage' },
+  { id: 'source-language', key: 'defaultSourceLanguage' },
+  { id: 'target-language', key: 'defaultTargetLanguage' },
+] as const;
+
 export function LanguagesPage({ settings, onUpdate }: SettingsPageProps) {
   return (
     <div className="space-y-6">
       <PageHeader pageId="languages" />
-      <div id="setting-source-language" className="rounded-md p-1 -m-1 transition-shadow">
-        <LanguageSelector
-          value={settings.defaultSourceLanguage}
-          onChange={(v) => onUpdate({ defaultSourceLanguage: v })}
-          label={getItem('source-language').label}
-          testId="select-default-source-language"
-        />
-        <Note>{getItem('source-language').description}</Note>
-      </div>
-      <div id="setting-target-language" className="rounded-md p-1 -m-1 transition-shadow">
-        <LanguageSelector
-          value={settings.defaultTargetLanguage}
-          onChange={(v) => onUpdate({ defaultTargetLanguage: v })}
-          label={getItem('target-language').label}
-          testId="select-default-target-language"
-        />
-        <Note>{getItem('target-language').description}</Note>
-      </div>
+      {LANGUAGE_SETTINGS.map(({ id, key }) => (
+        <div key={id} id={`setting-${id}`} className="rounded-md p-1 -m-1 transition-shadow">
+          <LanguageSelector
+            value={settings[key]}
+            onChange={(v) => onUpdate({ [key]: v })}
+            label={getItem(id).label}
+            testId={`select-${id}`}
+          />
+          <Note>{getItem(id).description}</Note>
+        </div>
+      ))}
     </div>
   );
 }

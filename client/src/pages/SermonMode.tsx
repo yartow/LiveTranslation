@@ -4,6 +4,8 @@ import SermonToolbar from '@/components/sermon/SermonToolbar';
 import AudioBar from '@/components/sermon/AudioBar';
 import MicAlertBanner from '@/components/sermon/MicAlertBanner';
 import SpeechAlertBanner from '@/components/sermon/SpeechAlertBanner';
+import LeaveRecordingDialog from '@/components/sermon/LeaveRecordingDialog';
+import { useLeaveRecording } from '@/hooks/useLeaveRecording';
 import { speechHeard, speechLost, type SpeechAlert } from '@/lib/sermon/speech-alert';
 import RestoreBanner from '@/components/sermon/RestoreBanner';
 import ServerDownBanner from '@/components/sermon/ServerDownBanner';
@@ -153,8 +155,8 @@ export default function SermonMode() {
     dispatch: applyAction,
     stateRef,
     ingestConfigRef,
-    sourceLanguage: settings.defaultSourceLanguage || 'nl',
-    targetLanguage: settings.defaultTargetLanguage || 'en',
+    sourceLanguage: settings.sermonSourceLanguage,
+    targetLanguage: settings.sermonTargetLanguage,
     engine: settings.transcriptionProvider === 'mlx' ? 'mlx' : 'openai',
     correctionProvider: settings.sermonCorrectionProvider,
     asrCorrection: settings.sermonAsrCorrection,
@@ -185,6 +187,7 @@ export default function SermonMode() {
     }),
   });
   useLayoutEffect(() => { ingestRef.current = { isRecording, switchMic }; });
+  const leaveRecording = useLeaveRecording({ isRecording, isProcessing, stop });
 
   // "Add row" / Return in the last row: an empty row to type into by hand, for when nothing comes
   // in from the microphone. If the last row is still blank, go there instead of stacking blank rows.
@@ -507,6 +510,14 @@ export default function SermonMode() {
         onChange={(next) => updateSettings({ sermonServiceContext: next })}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <LeaveRecordingDialog
+        open={leaveRecording.leaveAsked}
+        isRecording={isRecording}
+        leaving={leaveRecording.leaving}
+        unsaved={!!restoreOffer}
+        onStay={leaveRecording.stay}
+        onLeave={leaveRecording.leave}
+      />
       <StatsDialog
         open={statsOpen}
         onOpenChange={setStatsOpen}

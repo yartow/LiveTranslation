@@ -79,8 +79,10 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   { id: 'esv-key', page: 'api-keys', label: 'ESV API key', description: 'Only needed when the local ESV text has not been built. Without text or key, quotes fall back to the King James Version.', keywords: ['esv', 'bible', 'crossway', 'scripture', 'token'], scope: 'sermon' },
 
   // ── Languages ──
-  { id: 'source-language', page: 'languages', label: 'Speaking in', description: 'The language being spoken. Pre-selected when the app opens.', keywords: ['source', 'input', 'dutch', 'nl'] },
-  { id: 'target-language', page: 'languages', label: 'Translate to', description: 'The language to translate into. Pre-selected when the app opens.', keywords: ['target', 'output', 'english', 'en'] },
+  { id: 'sermon-source-language', page: 'languages', label: 'Sermon mode: speaking in', description: 'The language the preacher speaks. Bible quotes are only recognised in Dutch.', keywords: ['source', 'input', 'dutch', 'nl', 'preacher'], scope: 'sermon' },
+  { id: 'sermon-target-language', page: 'languages', label: 'Sermon mode: translate to', description: 'The language of the translation column and of the listeners\u2019 phones.', keywords: ['target', 'output', 'english', 'en'], scope: 'sermon' },
+  { id: 'source-language', page: 'languages', label: 'Live mode: speaking in', description: 'The language being spoken. Pre-selected when Live mode opens.', keywords: ['source', 'input', 'dutch', 'nl'], scope: 'live' },
+  { id: 'target-language', page: 'languages', label: 'Live mode: translate to', description: 'The language to translate into. Pre-selected when Live mode opens.', keywords: ['target', 'output', 'english', 'en'], scope: 'live' },
 
   // ── Speech recognition ──
   { id: 'transcription-provider', page: 'speech', label: 'Speech recognition engine', description: 'OpenAI Whisper (online) or local Whisper (MLX, offline). Sermon mode only uses these two; browser and in-browser engines are for Live mode.', keywords: ['whisper', 'mlx', 'transcription', 'offline', 'online', 'local', 'browser', 'transformers', 'webgpu', 'asr', 'stt'] },
