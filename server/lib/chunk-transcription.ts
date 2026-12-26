@@ -678,7 +678,20 @@ async function processChunkInner(
       correctedText = await correctSermonChunk(session, rawText, chunkIndex, signal);
       translatedText = '';
     } else {
-      ({ correctedText, translatedText } = await translateChunk(session, rawText, chunkIndex, signal));
+      try {
+        ({ correctedText, translatedText } = await translateChunk(session, rawText, chunkIndex, signal));
+      } catch (translationError) {
+        if (signal.aborted || (translationError instanceof Error && translationError.name === 'AbortError')) throw translationError;
+        // The speech was recognised: a failing translator must not lose it.
+        const label = classifyError(translationError, session.translationProvider === 'none' ? 'unknown' : session.translationProvider);
+        console.error(`Chunk ${chunkIndex} translation failed — keeping the transcript:`, translationError);
+        sendDebug(session, `Chunk #${chunkIndex}: ✗ translation failed (${label})`);
+        if (session.clientWs.readyState === WsWebSocket.OPEN) {
+          session.clientWs.send(JSON.stringify({ type: 'translation_error', message: label, chunkIndex }));
+        }
+        correctedText = rawText;
+        translatedText = '';
+      }
     }
 
     correctedText = stripAsteriskArtifacts(correctedText);

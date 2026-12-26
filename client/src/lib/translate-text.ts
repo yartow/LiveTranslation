@@ -22,8 +22,9 @@ export async function translateRecognizedText(
   text: string,
   chunkIndex: number,
   config: TranslateTextConfig,
-  events: Pick<ChunkTranscriptionEvents, 'onTranslation' | 'onError'>,
+  events: Pick<ChunkTranscriptionEvents, 'onTranslation' | 'onError' | 'onTranslationError'>,
 ): Promise<void> {
+  const report = events.onTranslationError ?? events.onError;
   if (config.translationProvider === 'none') {
     events.onTranslation(text, '', chunkIndex);
     return;
@@ -48,7 +49,7 @@ export async function translateRecognizedText(
     });
 
     if (!response.ok) {
-      events.onError('Translation request failed');
+      report('Translation request failed');
       events.onTranslation(text, '', chunkIndex);
       return;
     }
@@ -56,7 +57,7 @@ export async function translateRecognizedText(
     const data = await response.json();
     events.onTranslation(data.correctedText || text, data.translatedText || '', chunkIndex);
   } catch {
-    events.onError('Translation failed — check your API key in Settings.');
+    report('Translation failed — check your API key in Settings.');
     events.onTranslation(text, '', chunkIndex);
   }
 }

@@ -71,6 +71,17 @@ export function lyricsRows(song: SongLyrics, english: SongLyrics | undefined, pa
   return { rows, english: english ? 'from-allsongs' : 'translate', warnings };
 }
 
+/**
+ * What stands in a pending lyrics row could still be the song link, typed or half typed. Anything
+ * else is lyrics the operator writes by hand, which is translated and shown like any other row.
+ */
+export function mightBeSongLink(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (/\s/.test(t)) return false;
+  return 'https://'.startsWith(t) || 'http://'.startsWith(t) || /^https?:/.test(t) || /^[\d-]+$/.test(t)
+    || /^[\w-]+(\.[\w-]+)+\//.test(t);
+}
+
 /** What a pending lyrics row accepts on paste: a single link or a bare AllSongs display code. The server checks the host. */
 export function looksLikeSongLink(text: string): boolean {
   return /^\s*(?:https?:\/\/\S+|\d{1,7}(?:-\d{1,3})?)\s*$/.test(text);

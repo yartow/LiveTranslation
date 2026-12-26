@@ -54,7 +54,8 @@ export function shortReason(raw: string, max = 140): string {
 export function describeProviderError(error: unknown, provider: ProviderName = 'unknown'): DescribedProviderError {
   const who = LABEL[provider];
   if (!(error instanceof Error)) return { kind: 'other', message: `${who}: unknown error` };
-  if (error.name === 'AbortError' || error.name === 'TimeoutError') {
+  // The SDKs report an abort (our own time limit) as a plain Error: "Request was aborted."
+  if (error.name === 'AbortError' || error.name === 'TimeoutError' || /request was aborted/i.test(error.message)) {
     return { kind: 'timeout', message: `${who}: no answer in time` };
   }
   const msg = error.message;
@@ -63,7 +64,7 @@ export function describeProviderError(error: unknown, provider: ProviderName = '
   const code = String((error as { code?: unknown }).code ?? '').toLowerCase();
   const type = String((error as { type?: unknown }).type ?? '').toLowerCase();
 
-  if (status === 401 || status === 403 || lower.includes('api key') || lower.includes('authentication') || lower.includes('no anthropic api key')) {
+  if (status === 401 || status === 403 || lower.includes('api key') || lower.includes('authentication') || lower.includes('no anthropic api key') || lower.includes('missing credentials')) {
     return { kind: 'auth', message: `${who}: API key missing or invalid` };
   }
   // Out of credit looks like a 429 on OpenAI (insufficient_quota) and a 400 on Anthropic ("credit balance is too low").

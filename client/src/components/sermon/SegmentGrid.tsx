@@ -93,7 +93,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
     const editingInside = !!el && el.contains(document.activeElement);
     if (stickToBottomRef.current && !editingInside && !search.openRef.current) {
       requestAnimationFrame(() => { el?.scrollTo({ top: el.scrollHeight }); });
-    } else {
+    } else if (!el || el.scrollHeight - el.scrollTop - el.clientHeight > 4) {
+      // Only when something is out of sight: new rows that are on screen need no button.
       setPendingNew(n => n + grew);
     }
   }, [state.ids.length]);
@@ -269,7 +270,8 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
             </button>
           </div>
         </div>
-        <div ref={rowsRef}>
+        {/* Room for the search bar, which would otherwise cover the first row. */}
+        <div ref={rowsRef} className={search.open ? 'pt-12' : undefined}>
           {segments.length === 0 && (
             <div className="flex items-center justify-center h-full text-sm text-muted-foreground px-6 text-center">
               No segments yet. Start recording, or use Add row to type one.
@@ -299,7 +301,7 @@ export default function SegmentGrid({ state, dispatch, activeSegmentIdRef, onRef
         <button
           type="button"
           onClick={jumpToBottom}
-          className={(deleteBarShown ? 'bottom-16' : 'bottom-3') + " absolute left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover-elevate"}
+          className={(deleteBarShown ? 'bottom-16' : 'bottom-3') + " absolute left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary text-primary-foreground text-xs font-medium px-3 py-1.5 shadow-md hover:bg-primary/90"}
           data-testid="button-jump-to-new"
         >
           {pendingNew} new {pendingNew === 1 ? 'segment' : 'segments'} <ChevronDown className="w-3.5 h-3.5" />

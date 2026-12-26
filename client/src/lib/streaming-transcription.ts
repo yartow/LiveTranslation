@@ -130,6 +130,10 @@ export class StreamingTranscription implements TranscriptionBackend {
               this.events.onTranslation(message.original, message.translated, -1);
               break;
 
+            case 'translation_error':
+              (this.events.onTranslationError ?? this.events.onError)(message.message ?? 'Translation failed');
+              break;
+
             case 'error':
               this.events.onError(message.message ?? 'Transcription error');
               break;

@@ -11,6 +11,7 @@
 
 import { type Segment, type SegmentStatus, type GlossaryWarning, type ScriptureInfo, type LyricsInfo, hashText, isDirty, createSegment } from './segment-model';
 import { ensureHeading, stripMarkdown, sameWords } from './markdown';
+import { mightBeSongLink } from './lyrics';
 
 /**
  * Tracks an in-progress Bible reading across segments (spec "Bijbelcitaten"
@@ -113,6 +114,9 @@ export type SegmentAction =
   | { type: 'NOTE_READING_MISS' }
   | { type: 'NOTE_CHAPTER_NAMED'; bookNumber: number; chapter: number }
   | { type: 'CLEAR_ACTIVE_READING' }
+  // The operator asks for a new machine translation of a row they had written themselves: their text stays on
+  // screen until the new one arrives, so a failed call loses nothing.
+  | { type: 'RELEASE_TARGET'; id: string }
   | { type: 'CLEAR_ALL'; sessionId: string }
   // The operator removes rows (Dutch and English together); one level of undo.
   | { type: 'DELETE_SEGMENTS'; ids: string[] }
@@ -376,6 +380,12 @@ export function segmentReducer(state: SegmentStoreState, action: SegmentAction):
       });
     }
 
+    case 'RELEASE_TARGET': {
+      const seg = state.byId[action.id];
+      if (!seg || !seg.manualOverride) return state;
+      return replace(state, action.id, { ...seg, manualOverride: false, translatedHash: null, status: 'EDITED', error: undefined });
+    }
+
     case 'MARK_TRANSLATING': {
       let byId = state.byId;
       let changed = false;
@@ -554,8 +564,11 @@ export function selectOrdered(state: SegmentStoreState): Segment[] {
  * Rows with nothing to translate: one added by hand (SermonMode's "Add row") whose Dutch is
  * still blank. It is "dirty" by hash (no translation yet) but there is no text to send.
  */
+/** An "Add lyrics" row that holds no more than the song link it is waiting for. */
+const awaitsSongLink = (seg: Segment, text: string): boolean => seg.lyrics?.part === 'pending' && mightBeSongLink(text);
+
 /** Nothing to translate: no Dutch yet, or an "Add lyrics" row still waiting for its song link. */
-export const hasNoSource = (seg: Segment): boolean => !seg.sourceText.trim() || seg.lyrics?.part === 'pending';
+export const hasNoSource = (seg: Segment): boolean => !seg.sourceText.trim() || awaitsSongLink(seg, seg.sourceText);
 
 export function selectDirtyIds(state: SegmentStoreState): string[] {
   return state.ids.filter(id => !hasNoSource(state.byId[id]) && isDirty(state.byId[id]));
@@ -686,7 +699,7 @@ export function selectPublishableLines(state: SegmentStoreState): PublishableLin
   const lines: PublishableLine[] = [];
   for (const id of state.ids) {
     const seg = state.byId[id];
-    if (!seg.translatedText.trim() || seg.lyrics?.part === 'pending') continue;
+    if (!seg.translatedText.trim() || awaitsSongLink(seg, seg.translatedText)) continue;
     if (seg.status !== 'TRANSLATED' && seg.status !== 'SCRIPTURE' && !seg.manualOverride) continue;
     // A song's title row is a heading on the phones and in the saved transcript.
     const text = seg.lyrics?.part === 'title' ? ensureHeading(seg.translatedText) : seg.translatedText;

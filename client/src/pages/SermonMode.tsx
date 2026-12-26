@@ -21,7 +21,8 @@ import { buildAnalysisRows } from '@/lib/sermon/stats-client';
 import { useToast } from '@/hooks/use-toast';
 import { useSettings } from '@/hooks/useSettings';
 import { useDevKeyAutofill } from '@/hooks/useDevKeyAutofill';
-import { nextSegmentId, selectDirtyIds } from '@/lib/sermon/segment-store';
+import { nextSegmentId, selectDirtyIds, hasNoSource } from '@/lib/sermon/segment-store';
+import { ToastAction } from '@/components/ui/toast';
 import { focusSegmentCell, type CellKind } from '@/lib/sermon/focus-cell';
 import { glossaryWithServiceParts } from '@/lib/sermon/service-context';
 import type { EditSuggestion } from '@/lib/sermon/edit-suggestions';
@@ -117,11 +118,15 @@ export default function SermonMode() {
   // Say so when a listener language stops translating (bad key, rate limit) — the phones fall back to English.
   const reportedErrorsRef = useRef<Record<string, string>>({});
   useEffect(() => {
-    for (const lang of Object.keys(translationErrors)) {
-      if (reportedErrorsRef.current[lang] === translationErrors[lang]) continue;
+    // One message for all of them: only one toast is on screen at a time.
+    const failing = Object.keys(translationErrors);
+    if (failing.some(lang => reportedErrorsRef.current[lang] !== translationErrors[lang])) {
+      const name = (lang: string) => LISTENER_LANGUAGE_INFO[lang as ListenerLang]?.name ?? lang;
+      const names = failing.map(name);
+      const reasons = Array.from(new Set(failing.map(lang => translationErrors[lang])));
       toast({
-        title: `${LISTENER_LANGUAGE_INFO[lang as ListenerLang]?.name ?? lang} translation for listeners failed`,
-        description: `${translationErrors[lang]}. Those phones show the English line until it works again.`,
+        title: `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} translation for listeners failed`,
+        description: `${reasons.length === 1 ? reasons[0] : failing.map(lang => `${name(lang)}: ${translationErrors[lang]}`).join('; ')}. Those phones show the English line until it works again.`,
         variant: 'destructive',
       });
     }
@@ -298,12 +303,31 @@ export default function SermonMode() {
     });
   }, [applyAction, toast, suggestionBeingAdded, dismissSuggestion, stateRef]);
 
-  const dirtyCount = useMemo(() => selectDirtyIds(state).length, [state]);
+  // Not the row still being spoken, nor rows being translated right now: nothing there for the operator to do.
+  const dirtyCount = useMemo(
+    () => selectDirtyIds(state).filter(id => !['PROVISIONAL', 'TRANSLATING'].includes(state.byId[id].status)).length,
+    [state],
+  );
   const translatingCount = useMemo(() => state.ids.filter(id => state.byId[id].status === 'TRANSLATING').length, [state]);
 
   const { restoreOffer, handleRestore, handleDiscardRestore } = useAutosaveRestore(state, stateRef, applyAction);
 
-  useRefreshHotkeys(refreshAll, refreshOne, activeSegmentIdRef);
+  // Refreshing a row written by hand would throw the answer away (the hand-written text wins), so ask first.
+  const refreshRow = useCallback((id: string | null) => {
+    const seg = id ? stateRef.current.byId[id] : undefined;
+    if (!seg?.manualOverride) { refreshOne(id); return; }
+    if (hasNoSource(seg)) return;
+    toast({
+      title: 'This translation is your own',
+      description: 'Replace it with a new translation of the Dutch?',
+      action: (
+        <ToastAction altText="Replace my translation" data-testid="button-replace-translation" onClick={() => { applyAction({ type: 'RELEASE_TARGET', id: seg.id }); refreshOne(seg.id); }}>
+          Replace
+        </ToastAction>
+      ),
+    });
+  }, [refreshOne, stateRef, toast, applyAction]);
+  useRefreshHotkeys(refreshAll, refreshRow, activeSegmentIdRef);
 
   // Layout switches. The header collapse is session-only on purpose (a service must never start
   // with Record hidden); text size and the hidden column are settings and persist.
@@ -482,7 +506,7 @@ export default function SermonMode() {
         state={state}
         dispatch={applyAction}
         activeSegmentIdRef={activeSegmentIdRef}
-        onRefreshOne={refreshOne}
+        onRefreshOne={refreshRow}
         translatingCount={translatingCount}
         onStopTranslating={stopAll}
         flushersRef={flushersRef}

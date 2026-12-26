@@ -1,5 +1,5 @@
 import { useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { looksLikeSongLink } from '@/lib/sermon/lyrics';
+import { looksLikeSongLink, mightBeSongLink } from '@/lib/sermon/lyrics';
 import type { Segment } from '@/lib/sermon/segment-model';
 import type { SegmentAction } from '@/lib/sermon/segment-store';
 import { growToFit, useAutoGrowOnResize } from '@/hooks/useAutoGrowOnResize';
@@ -199,7 +199,8 @@ export default function SourceCell({ segment, dispatch, activeSegmentIdRef, flus
         data-testid={`source-${segment.id}`}
         onPaste={segment.lyrics?.part === 'pending' && onLyricsLink ? (e) => {
           const text = e.clipboardData.getData('text');
-          if (!looksLikeSongLink(text)) return;
+          // Not over lyrics typed by hand: there a pasted link is just text.
+          if (!looksLikeSongLink(text) || !mightBeSongLink(e.currentTarget.value)) return;
           e.preventDefault();
           onLyricsLink(segment.id, 'source', text.trim());
         } : undefined}

@@ -34,7 +34,7 @@ export function useLyricsInsert(opts: {
     const s = stateRef.current;
     const last = s.ids.length ? s.byId[s.ids[s.ids.length - 1]] : undefined;
     // An empty pending row is already waiting at the end: go there instead of stacking another.
-    if (last?.lyrics?.part === 'pending') {
+    if (last?.lyrics?.part === 'pending' && !last.sourceText.trim() && !last.translatedText.trim()) {
       focusSegmentCell(last.id, 'target');
       return;
     }

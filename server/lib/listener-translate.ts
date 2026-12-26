@@ -217,6 +217,8 @@ export class ListenerTranslator {
   private catching = new Set<ExtraListenerLang>();
   private catchAgain = new Set<ExtraListenerLang>();
   private lastOk = new Map<ExtraListenerLang, boolean>();
+  /** `lang|hash` of English fallback lines already tried again after a recovery. */
+  private retried = new Set<string>();
   private memo: TranslationMemo;
   private semaphore: Semaphore;
   private debounceMs: number;
@@ -281,6 +283,7 @@ export class ListenerTranslator {
   onCleared(): void {
     Array.from(this.pending.keys()).forEach(key => this.cancel(key));
     this.shown.clear();
+    this.retried.clear();
   }
 
   dispose(): void {
@@ -594,7 +597,26 @@ export class ListenerTranslator {
   private setStatus(lang: ExtraListenerLang, ok: boolean, error?: string): void {
     const previous = this.lastOk.get(lang) ?? true;
     this.lastOk.set(lang, ok);
-    if (previous !== ok) this.deps.onStatus?.(lang, ok, error);
+    if (previous === ok) return;
+    this.deps.onStatus?.(lang, ok, error);
+    // Working again: the lines phones got in English meanwhile are translated after all.
+    if (ok) this.retryFallbacks(lang);
+  }
+
+  /** Once per line: one that fails on its own account must not be asked for again at every recovery. */
+  private retryFallbacks(lang: ExtraListenerLang): void {
+    if (!this.isLive(lang)) return;
+    const byId = this.shownFor(lang);
+    const lines = snapshot(this.state).filter(line => {
+      const s = byId.get(line.id);
+      const mark = `${lang}|${hashText(line.text)}`;
+      if (!s?.fallback || s.hash !== hashText(line.text) || this.retried.has(mark)) return false;
+      this.retried.add(mark);
+      return true;
+    });
+    for (let i = 0; i < lines.length; i += this.batchSize) {
+      this.runBatch(lang, lines.slice(i, i + this.batchSize)).catch(err => console.warn('[listener-translate] retry failed:', err));
+    }
   }
 
   private log(lang: ExtraListenerLang, lines: ListenerLine[], before: string[], model: LanguageModelConfig, startedAt: number, attempts: number, terms: GlossaryTerm[], out?: string[], error?: string): void {

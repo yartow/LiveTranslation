@@ -6,7 +6,7 @@ import { growToFit, useAutoGrowOnResize } from '@/hooks/useAutoGrowOnResize';
 import { isNextRowChord } from '@/lib/sermon/hotkeys';
 import { shouldSyncCellDom } from '@/lib/sermon/cell-sync';
 import type { CellKind } from '@/lib/sermon/focus-cell';
-import { looksLikeSongLink } from '@/lib/sermon/lyrics';
+import { looksLikeSongLink, mightBeSongLink } from '@/lib/sermon/lyrics';
 
 interface TargetCellProps {
   segment: Segment;
@@ -155,7 +155,8 @@ export default function TargetCell({ segment, dispatch, activeSegmentIdRef, onEn
         aria-label="Translation"
         onPaste={isPendingLyrics && onLyricsLink ? (e) => {
           const text = e.clipboardData.getData('text');
-          if (!looksLikeSongLink(text)) return;
+          // Not over lyrics typed by hand: there a pasted link is just text.
+          if (!looksLikeSongLink(text) || !mightBeSongLink(e.currentTarget.value)) return;
           e.preventDefault();
           onLyricsLink(segment.id, 'target', text.trim());
         } : undefined}

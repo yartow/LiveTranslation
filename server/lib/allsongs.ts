@@ -100,7 +100,7 @@ export async function fetchSongLyrics(
   const base = opts.base ?? allSongsBase();
   const fetchImpl = opts.fetchImpl ?? fetch;
   const id = parseAllSongsLink(link, base);
-  if (!id) throw new AllSongsError(`Not an AllSongs song link (expected ${base}/#… )`, 400);
+  if (!id) throw new AllSongsError(`That is not a song link. Open the song on ${base} and copy the address bar (${base}/#…), or type the song's number, like 15017-1.`, 400);
   const song = await getSong(id, base, fetchImpl);
   if (song.language === 'en') return { song };
   const twin = song.alternates.find(a => a.language === 'en');

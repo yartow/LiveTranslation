@@ -70,6 +70,13 @@ export default function ListenerMode() {
   const ui = LISTENER_UI[lang];
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [following, setFollowing] = useState(true);
+  // Disconnected for more than a moment: the small header text is easy to miss, so a bar says it too.
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (connection === 'connected') { setLost(false); return; }
+    const timer = setTimeout(() => setLost(true), 2000);
+    return () => clearTimeout(timer);
+  }, [connection]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -201,6 +208,7 @@ export default function ListenerMode() {
     }, WATCHDOG_MS);
     document.addEventListener('visibilitychange', checkAfterResume);
     window.addEventListener('online', checkAfterResume);
+    window.addEventListener('offline', reconnectNow);
     window.addEventListener('pageshow', checkAfterResume);
 
     return () => {
@@ -208,6 +216,7 @@ export default function ListenerMode() {
       clearInterval(watchdog);
       document.removeEventListener('visibilitychange', checkAfterResume);
       window.removeEventListener('online', checkAfterResume);
+      window.removeEventListener('offline', reconnectNow);
       window.removeEventListener('pageshow', checkAfterResume);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
@@ -293,6 +302,12 @@ export default function ListenerMode() {
           </button>
         </div>
       </header>
+
+      {lost && (
+        <div className="shrink-0 bg-amber-400 px-4 py-2 text-center text-sm font-medium text-black" role="status" data-testid="listener-lost">
+          {ui.reconnecting}
+        </div>
+      )}
 
       <div
         ref={scrollRef}

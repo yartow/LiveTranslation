@@ -289,7 +289,8 @@ export async function translateSegments(
 
       let warnings: GlossaryWarning[] = [];
       if (warningsEnabled && bundle) {
-        warnings = checkGlossaryAdherence(item.text, translation, bundle.checkIndex);
+        const yahweh = opts.bibleVersion === 'LSB';
+        warnings = checkGlossaryAdherence(item.text, translation, bundle.checkIndex, undefined, yahweh);
         // A required glossary term was left out: ask once more, naming the terms, and keep the second
         // answer only if it breaks fewer of them. Any failure of the retry keeps the first answer.
         if (warnings.length > 0) {
@@ -297,7 +298,7 @@ export async function translateSegments(
           try {
             const second = await callModel(systemPrompt, buildUserMessage({ ...messageInput, terminologyFix: warnings }), opts, combinedSignal);
             if (typeof second === 'string' && second.trim()) {
-              const secondWarnings = checkGlossaryAdherence(item.text, second, bundle.checkIndex);
+              const secondWarnings = checkGlossaryAdherence(item.text, second, bundle.checkIndex, undefined, yahweh);
               if (secondWarnings.length < warnings.length) { translation = second; warnings = secondWarnings; }
             }
           } catch { /* keep the first answer */ }

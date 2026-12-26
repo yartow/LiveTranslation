@@ -10,6 +10,8 @@ export interface ChunkTranscriptionEvents {
   onError: (message: string) => void;
   /** One chunk could not be transcribed, so that speech is lost. Without this handler it is reported through onError. */
   onChunkError?: (message: string) => void;
+  /** Speech was recognised but not translated; its words still arrive through onTranslation. Without this handler it is reported through onError. */
+  onTranslationError?: (message: string) => void;
   onClose: () => void;
   onStreamReady?: (stream: MediaStream) => void;
   onDebug?: (message: string) => void;
@@ -738,6 +740,10 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
           case 'chunk_error':
             if (this.events.onChunkError) this.events.onChunkError(message.message ?? 'Processing error');
             else this.events.onError(message.message ?? 'Processing error');
+            break;
+          case 'translation_error':
+            if (this.events.onTranslationError) this.events.onTranslationError(message.message ?? 'Translation failed');
+            else this.events.onError(message.message ?? 'Translation failed');
             break;
           case 'error':
             this.events.onError(message.message ?? 'Processing error');

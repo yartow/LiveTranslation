@@ -8,7 +8,7 @@ import type { PipelineStats } from '@/lib/sermon/pipeline-stats';
 import { pickReadingCandidate, type PickedCandidate } from '@/lib/sermon/reading-candidate';
 import { FailedRows, type DueRows, type RowView } from '@/lib/sermon/retry-failed';
 import { translateItems, type TranslateRequestOptions, type ReadingCandidate } from '@/lib/sermon/translate-client';
-import { passageKey } from '@/lib/sermon/service-context';
+import { announcedKeys, passageKey } from '@/lib/sermon/service-context';
 
 export interface TranslationRuntimeConfig extends TranslateRequestOptions {
   stabilityMs: number;
@@ -30,7 +30,7 @@ type RetryRequest = Pick<PickedCandidate, 'readingCandidate' | 'referenceHint'>;
 /** An automatic retry of failed rows (retry-failed.ts). */
 interface Retry { kind: DueRows<RetryRequest>['kind']; requests: Map<string, RetryRequest> }
 
-function rowView(state: SegmentStoreState, inFlight: Set<string>, id: string, hash: string): RowView {
+function rowView(state: SegmentStoreState, inFlight: ReadonlyMap<string, AbortController>, id: string, hash: string): RowView {
   const seg = state.byId[id];
   if (!seg || seg.manualOverride || hashText(seg.sourceText) !== hash) return 'gone';
   if (inFlight.has(id)) return 'busy';
@@ -73,13 +73,16 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
   // segment that's already TRANSLATING in another batch (e.g. a manual
   // Refresh firing while auto-translate's poll already picked the same
   // segment up).
-  const inFlightIdsRef = useRef(new Set<string>());
+  // id -> the controller of the batch it is in.
+  const inFlightIdsRef = useRef(new Map<string, AbortController>());
   // Batch-owned AbortControllers, so an unmounted SermonMode (or a fresh
   // recording session) can cancel any still-in-flight translate calls
   // instead of letting them dangle.
   const activeControllersRef = useRef(new Set<AbortController>());
   // Batches the operator stopped by hand (stopAll): their abort is reported as "Stopped", not as a timeout.
   const stoppedSignalsRef = useRef(new WeakSet<AbortSignal>());
+  // Batches dropped because the operator asked for a stuck row again: their rows are sent anew, so they report nothing.
+  const supersededSignalsRef = useRef(new WeakSet<AbortSignal>());
   // Planned passages (service context) whose reading has already been caught or announced, so each
   // is only waited for once. Forgotten when the operator changes the list.
   const plannedUsedRef = useRef(new Set<string>());
@@ -147,7 +150,8 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
     // replaces the previous one" (segment-store.ts's SET_ACTIVE_READING).
     for (const item of items) {
       if (item.ownRef && item.readingCandidate) {
-        plannedUsedRef.current.add(passageKey(item.readingCandidate)); // announced: no need to wait for it unannounced
+        // Announced: no need to wait for it unannounced.
+        for (const key of announcedKeys(item.readingCandidate, cfg.plannedPassages)) plannedUsedRef.current.add(key);
         dispatch({
           type: 'SET_ACTIVE_READING', bookNumber: item.readingCandidate.bookNumber,
           chapter: item.readingCandidate.chapter, verse: item.readingCandidate.verse, wholeChapter: item.readingCandidate.wholeChapter,
@@ -253,6 +257,7 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
         }
       }
     } catch (err) {
+      if (supersededSignalsRef.current.has(signal)) return;
       const message = stoppedSignalsRef.current.has(signal)
         ? 'Stopped — click to translate this row again'
         : err instanceof Error && err.name === 'AbortError'
@@ -277,13 +282,14 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
   const runBatch = useCallback(async (idsIn: string[], retry?: Retry) => {
     const ids = idsIn.filter(id => !inFlightIdsRef.current.has(id));
     if (ids.length === 0) return;
-    for (const id of ids) inFlightIdsRef.current.add(id);
     const controller = new AbortController();
+    for (const id of ids) inFlightIdsRef.current.set(id, controller);
     activeControllersRef.current.add(controller);
     try {
       await runBatchInner(ids, controller.signal, retry);
     } finally {
-      for (const id of ids) inFlightIdsRef.current.delete(id);
+      // Only its own rows: a superseded batch must not release the ones that were sent again.
+      for (const id of ids) if (inFlightIdsRef.current.get(id) === controller) inFlightIdsRef.current.delete(id);
       activeControllersRef.current.delete(controller);
     }
   }, [runBatchInner]);
@@ -308,8 +314,16 @@ export function useTranslationQueue({ state, autoTranslate, stateRef, dispatch, 
     }
   }, []);
 
+  // On a row that is already being translated this means "that call is stuck": drop it and send its rows again.
   const refreshOne = useCallback((id: string | null) => {
-    if (id) runBatch([id]);
+    if (!id) return;
+    const running = inFlightIdsRef.current.get(id);
+    if (!running) { runBatch([id]); return; }
+    const ids = Array.from(inFlightIdsRef.current).filter(([, c]) => c === running).map(([rowId]) => rowId);
+    supersededSignalsRef.current.add(running.signal);
+    running.abort();
+    for (const rowId of ids) inFlightIdsRef.current.delete(rowId);
+    runBatch(ids);
   }, [runBatch]);
 
   // Auto-translate: polls at a fixed cadence, well under the stability

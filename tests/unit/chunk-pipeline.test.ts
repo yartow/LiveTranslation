@@ -159,6 +159,20 @@ describe('processChunk: what the browser receives', () => {
     expect(sent.find(s => s.type === 'chunk_error')).toBeUndefined();
   });
 
+  it('translate mode: a failing translator keeps the transcript and says it was the translation', async () => {
+    m.correctAndTranslateText.mockRejectedValue(Object.assign(new Error('401'), { status: 401 }));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { session, sent } = makeSession();
+    await processChunk(session, WAV, 0, true);
+    err.mockRestore();
+    expect(sent).toEqual([
+      { type: 'raw_transcript', text: 'Goedemorgen allemaal', chunkIndex: 0 },
+      { type: 'translation_error', message: 'OpenAI: API key missing or invalid', chunkIndex: 0 },
+      { type: 'translation', original: 'Goedemorgen allemaal', translated: '', chunkIndex: 0, isFinal: true },
+      { type: 'chunk_progress', done: 1 },
+    ]);
+  });
+
   it('strips asterisk artifacts from the LLM output', async () => {
     m.correctAndTranslateText.mockResolvedValue({ correctedText: '*** Goedemorgen.', translatedText: 'Good ** morning.' });
     const { session, sent } = makeSession();
