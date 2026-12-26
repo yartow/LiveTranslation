@@ -49,6 +49,9 @@ export interface SermonIngestArgs {
   onSessionStart?: () => void;
   /** The server's answer on whether the recording is being saved, and where. */
   onArchiveState?: (state: ArchiveState) => void;
+  /** A stretch of speech could not be transcribed / text came back again. */
+  onSpeechLost: (reason: string) => void;
+  onSpeechHeard: () => void;
   /** Non-fatal heads-up (e.g. the chosen mic was missing and the default was used). */
   onNotice?: (message: string) => void;
   /** Feeds the audio bar's pipeline-health popover (lib/sermon/pipeline-stats.ts). */
@@ -261,7 +264,11 @@ export function useSermonIngest(args: SermonIngestArgs) {
       // Sermon mode doesn't surface the pre-correction partial as its own UI
       // element — the corrected text (onTranslation, outputMode:'correct-only')
       // is the only thing that becomes a segment.
-      onRawTranscript: () => {},
+      onRawTranscript: () => {
+        if (!isCurrent()) return;
+        argsRef.current.pipelineStats?.speechHeard();
+        argsRef.current.onSpeechHeard();
+      },
       onTranslation: (original, _translated, chunkIndex, lowWords) => {
         if (!isCurrent()) return;
         argsRef.current.confidenceStore?.add(lowWords);
@@ -269,7 +276,7 @@ export function useSermonIngest(args: SermonIngestArgs) {
       },
       onError: (message) => {
         if (!isCurrent()) return;
-        // A failed chunk or a dropped socket doesn't end the capture (it reconnects): the toolbar
+        // A dropped socket doesn't end the capture (it reconnects): the toolbar
         // must keep showing Stop, or the next Record would start a second recording.
         const stillRecording = !!backend?.active && backendRef.current === backend;
         argsRef.current.onError(message, stillRecording);
@@ -278,6 +285,12 @@ export function useSermonIngest(args: SermonIngestArgs) {
         setIsRecording(false);
         setIsPaused(false);
         setIsProcessing(false);
+      },
+      // Also while draining after Stop: those last words are lost just the same.
+      onChunkError: (message) => {
+        if (!isCurrent()) return;
+        argsRef.current.pipelineStats?.speechLost(Date.now());
+        argsRef.current.onSpeechLost(message);
       },
       onClose: () => {
         if (!isCurrent()) return;

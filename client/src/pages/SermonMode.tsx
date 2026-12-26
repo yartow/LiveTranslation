@@ -3,6 +3,8 @@ import Header from '@/components/Header';
 import SermonToolbar from '@/components/sermon/SermonToolbar';
 import AudioBar from '@/components/sermon/AudioBar';
 import MicAlertBanner from '@/components/sermon/MicAlertBanner';
+import SpeechAlertBanner from '@/components/sermon/SpeechAlertBanner';
+import { speechHeard, speechLost, type SpeechAlert } from '@/lib/sermon/speech-alert';
 import RestoreBanner from '@/components/sermon/RestoreBanner';
 import ServerDownBanner from '@/components/sermon/ServerDownBanner';
 import AddToGlossaryBubble, { type SourceSelection } from '@/components/sermon/AddToGlossaryBubble';
@@ -142,6 +144,7 @@ export default function SermonMode() {
     ingestRef,
   });
 
+  const [speechAlert, setSpeechAlert] = useState<SpeechAlert | null>(null);
   const serviceGlossary = useMemo(
     () => glossaryWithServiceParts(settings.theologicalGlossary, settings.sermonServiceContext),
     [settings.theologicalGlossary, settings.sermonServiceContext],
@@ -172,6 +175,8 @@ export default function SermonMode() {
     saveRecording: settings.sermonSaveRecording,
     onArchiveState: archive.onArchiveState,
     onSessionStart: archive.beginRecording,
+    onSpeechLost: (reason) => setSpeechAlert(a => speechLost(a, reason, Date.now())),
+    onSpeechHeard: () => setSpeechAlert(speechHeard),
     onNotice: (message) => toast({ title: 'Microphone', description: message }),
     onError: (message, stillRecording) => toast({
       title: stillRecording ? 'Transcription problem, still recording' : 'Recording error',
@@ -389,8 +394,6 @@ export default function SermonMode() {
               }
             }}
             dirtyCount={dirtyCount}
-            translatingCount={translatingCount}
-            onStopTranslating={stopAll}
             onRefreshAll={refreshAll}
             onAddRow={() => handleAddRow('target')}
             onSaveMarkdown={saveTranscriptMarkdown}
@@ -471,11 +474,14 @@ export default function SermonMode() {
           onAcknowledge={clearMicAlert}
         />
       )}
+      {speechAlert && <SpeechAlertBanner alert={speechAlert} isRecording={isRecording} onAcknowledge={() => setSpeechAlert(null)} />}
       <SegmentGrid
         state={state}
         dispatch={applyAction}
         activeSegmentIdRef={activeSegmentIdRef}
         onRefreshOne={refreshOne}
+        translatingCount={translatingCount}
+        onStopTranslating={stopAll}
         flushersRef={flushersRef}
         onSelectText={handleSelectText}
         onAddRow={handleAddRow}

@@ -39,10 +39,14 @@ export interface ReadingCandidate {
   bookNumber: number;
   chapter: number;
   verse: number;
+  /** Only the chapter was named ("Jesaja 7"): the reading may start at any verse of it, `verse` is just where to look first. */
+  wholeChapter?: boolean;
+  /** A chapter named during this reading: checked too, and used only when a verse of it is read word for word. */
+  orChapter?: { bookNumber: number; chapter: number };
 }
 
 export type ScriptureVerdict =
-  | { kind: 'verbatim'; verseStart: number; verseEnd: number; text: string; version: EnglishVersion; reference: string }
+  | { kind: 'verbatim'; verseStart: number; verseEnd: number; text: string; version: EnglishVersion; reference: string; switchedTo?: { bookNumber: number; chapter: number } }
   | { kind: 'paraphrase'; verseStart: number; verseEnd: number; guidance: string; version: EnglishVersion }
   | { kind: 'ended' };
 
@@ -76,6 +80,17 @@ function resolveLocalVersion(requested: string | undefined): EnglishVersion {
 export async function adjudicateScripture(
   spoken: string, candidate: ReadingCandidate, opts: AdjudicateOptions = {},
 ): Promise<ScriptureVerdict> {
+  const verdict = await adjudicatePassage(spoken, candidate, opts);
+  const other = candidate.orChapter;
+  if (!other || verdict.kind === 'verbatim') return verdict;
+  // Only word for word moves the reading: a paraphrase of a chapter mentioned in passing is just talk.
+  const second = await adjudicatePassage(spoken, { ...other, verse: 1, wholeChapter: true }, opts);
+  return second.kind === 'verbatim' ? { ...second, switchedTo: other } : verdict;
+}
+
+async function adjudicatePassage(
+  spoken: string, candidate: ReadingCandidate, opts: AdjudicateOptions,
+): Promise<ScriptureVerdict> {
   const book = getBibleBooks()?.find(b => b.n === candidate.bookNumber);
   if (!book) return { kind: 'ended' };
 
@@ -84,8 +99,9 @@ export async function adjudicateScripture(
   const anchors = getDutchAnchors();
   let best: { verseStart: number; verseEnd: number; sim: number } | null = null;
   // Strict `>` keeps the earliest start and the shortest span on a tie.
-  for (let offset = 0; offset <= MAX_LOOKAHEAD; offset++) {
-    const verseStart = candidate.verse + offset;
+  /** Scores the windows starting at `verseStart`; false once that is past the chapter's end. */
+  const scoreFrom = (verseStart: number): boolean => {
+    let found = false;
     for (let span = 1; span <= MAX_WINDOW; span++) {
       const verseEnd = verseStart + span - 1;
       let windowSim = -1;
@@ -94,10 +110,20 @@ export async function adjudicateScripture(
         if (dutch) windowSim = Math.max(windowSim, similarity(spoken, dutch));
       }
       if (windowSim < 0) break; // ran past the end of the chapter (or bible data isn't built) — no wider window to try
+      found = true;
       if (!best || windowSim > best.sim) best = { verseStart, verseEnd, sim: windowSim };
     }
+    return found;
+  };
+
+  for (let offset = 0; offset <= MAX_LOOKAHEAD; offset++) scoreFrom(candidate.verse + offset);
+  // Only a chapter is known: unless the verses expected next are a word-for-word hit, search all of it.
+  const nearSim = (best as { sim: number } | null)?.sim ?? 0;
+  if (candidate.wholeChapter && nearSim < VERBATIM_THRESHOLD) {
+    for (let verseStart = 1; scoreFrom(verseStart); verseStart++);
   }
 
+  best = best as { verseStart: number; verseEnd: number; sim: number } | null;
   if (!best || best.sim < PARAPHRASE_THRESHOLD) return { kind: 'ended' };
 
   // The spoken verses are numbered as in the Dutch Bible; English numbering

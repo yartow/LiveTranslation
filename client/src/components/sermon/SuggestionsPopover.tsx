@@ -10,15 +10,25 @@ interface SuggestionsPopoverProps {
 }
 
 // Corrections the operator keeps making by hand (edit-suggestions.ts), offered as glossary entries.
-// Only shown when there is something to suggest, so the toolbar stays quiet otherwise.
+// Only shown when there is something to suggest, so the toolbar stays quiet otherwise. Its place is kept free and
+// it is only as wide as its icon, so that the buttons around it do not move when it appears (see SermonToolbar.tsx).
 export default function SuggestionsPopover({ suggestions, onAdd, onDismiss }: SuggestionsPopoverProps) {
-  if (suggestions.length === 0) return null;
+  if (suggestions.length === 0) return <span className="inline-block h-8 w-9 shrink-0" aria-hidden />;
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" data-testid="button-suggestions" title="Words you corrected by hand more than once — add them to the glossary">
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-9 shrink-0 px-0"
+          data-testid="button-suggestions"
+          aria-label={`Suggestions (${suggestions.length})`}
+          title="Suggestions: words you corrected by hand more than once — add them to the glossary"
+        >
           <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-          Suggestions ({suggestions.length})
+          <span className="absolute -top-1.5 -right-1.5 h-4 min-w-[1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] leading-4 font-semibold tabular-nums text-center pointer-events-none">
+            {suggestions.length}
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-h-[70vh] overflow-y-auto p-2" data-testid="suggestions-panel">

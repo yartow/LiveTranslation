@@ -207,3 +207,31 @@ describe('adjudicateScripture', () => {
     expect(VERBATIM_THRESHOLD).toBeGreaterThan(PARAPHRASE_THRESHOLD);
   });
 });
+
+describe('adjudicateScripture with a second chapter named during a reading', () => {
+  beforeEach(() => {
+    process.env.BIBLE_DIR = BIBLE_FIXTURES;
+    _resetBibleStoreForTests();
+    _resetBibleBooksForTests();
+  });
+  afterEach(() => {
+    delete process.env.BIBLE_DIR;
+    _resetBibleStoreForTests();
+    _resetBibleBooksForTests();
+  });
+
+  // The fixture holds John 3:16-18 and Psalm 51:1-4, so the reading under way is in John and the chapter named is the psalm.
+  const inJohn = { bookNumber: 43, chapter: 3, verse: 17 };
+  const psalm = { bookNumber: 19, chapter: 51 };
+  const PSALM_51_3 = 'Wees mij genadig, o God! naar Uw goedertierenheid; delg mijn overtreding uit, naar de grootheid Uwer barmhartigheden.';
+
+  it('moves to it on a word-for-word verse', async () => {
+    const verdict = await adjudicateScripture(PSALM_51_3, { ...inJohn, orChapter: psalm }, { preferEsv: false });
+    expect(verdict).toMatchObject({ kind: 'verbatim', verseStart: 3, switchedTo: psalm });
+  });
+
+  it('leaves the reading alone when the sentence matches neither', async () => {
+    const verdict = await adjudicateScripture('Dat lezen we ook elders trouwens.', { ...inJohn, orChapter: psalm }, { preferEsv: false });
+    expect(verdict.kind).toBe('ended');
+  });
+});

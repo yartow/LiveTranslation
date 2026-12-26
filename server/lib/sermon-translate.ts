@@ -45,6 +45,8 @@ export interface ScriptureResultInfo {
   reference?: string;
   version?: 'ESV' | 'LSB' | 'KJV';
   verseEnd?: number;
+  /** The verbatim verse came from the other chapter (ReadingCandidate.orChapter). */
+  switchedTo?: { bookNumber: number; chapter: number };
 }
 
 export type TranslateItemResult =
@@ -253,6 +255,7 @@ export async function translateSegments(
               scripture: {
                 verbatim: true, readingEnded: false, text: verdict.text,
                 reference: verdict.reference, version: verdict.version, verseEnd: verdict.verseEnd,
+                ...(verdict.switchedTo ? { switchedTo: verdict.switchedTo } : {}),
               },
             };
           }

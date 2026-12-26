@@ -8,6 +8,8 @@ export interface ChunkTranscriptionEvents {
   /** `lowWords`: words Whisper was clearly unsure about in this chunk (MLX engine only). */
   onTranslation: (original: string, translated: string, chunkIndex: number, lowWords?: string[]) => void;
   onError: (message: string) => void;
+  /** One chunk could not be transcribed, so that speech is lost. Without this handler it is reported through onError. */
+  onChunkError?: (message: string) => void;
   onClose: () => void;
   onStreamReady?: (stream: MediaStream) => void;
   onDebug?: (message: string) => void;
@@ -734,6 +736,9 @@ export class ChunkBasedTranscription implements TranscriptionBackend {
             if (typeof message.done === 'number') this.events.onChunkProgress?.(message.done);
             break;
           case 'chunk_error':
+            if (this.events.onChunkError) this.events.onChunkError(message.message ?? 'Processing error');
+            else this.events.onError(message.message ?? 'Processing error');
+            break;
           case 'error':
             this.events.onError(message.message ?? 'Processing error');
             break;

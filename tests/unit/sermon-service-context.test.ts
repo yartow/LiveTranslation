@@ -117,11 +117,10 @@ describe('pickReadingCandidate — own reference, then active reading, then plan
     expect(r).toEqual({ ownRef: false, planned: false });
   });
 
-  it('a chapter-only reference gives a hint but no candidate, and does not fall through to the active reading', () => {
+  it('a chapter-only reference during a reading keeps that reading and remembers the chapter', () => {
     const r = pickReadingCandidate({ text: 'We lezen Johannes 3 vanavond.', activeReading: reading, plannedPassages: planned, usedPlanned: none });
-    expect(r.referenceHint).toBe('John 3');
-    expect(r.readingCandidate).toBeUndefined();
-    expect(r.ownRef).toBe(false);
+    expect(r).toMatchObject({ ownRef: false, aside: true, referenceHint: 'John 3', named: { bookNumber: 43, chapter: 3 } });
+    expect(r.readingCandidate).toEqual({ bookNumber: 58, chapter: 12, verse: 2, orChapter: { bookNumber: 43, chapter: 3 } });
   });
 });
 
