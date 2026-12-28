@@ -83,7 +83,7 @@ export interface ListenerTranslationLogEntry {
 // renderings of whatever terms a request actually contains, on top of these.
 export const LANGUAGE_HINTS: Record<ExtraListenerLang, string> = {
   hi: 'Write in Devanagari script. Use established Hindi Christian terms: God = परमेश्वर, the Lord = प्रभु, Jesus Christ = यीशु मसीह, the Holy Spirit = पवित्र आत्मा, grace = अनुग्रह.',
-  ta: 'Write in Tamil script. Use established Tamil Christian terms as in the Tamil Bible: God = தேவன், the Lord = கர்த்தர், Jesus Christ = இயேசு கிறிஸ்து, the Holy Spirit = பரிசுத்த ஆவி.',
+  ta: 'Write in Tamil script. Use established Tamil Christian terms as in the Tamil Bible: God = தேவன், the Lord = கர்த்தர், Jesus Christ = இயேசு கிறிஸ்து, the Holy Spirit = பரிசுத்த ஆவி, grace = கிருபை, righteousness = நீதி, salvation = இரட்சிப்பு, faith = விசுவாசம். Write today\'s church Tamil, as a Tamil preacher would say it, not the old wording of the printed Bible. Build every sentence the natural Tamil way, with the verb at the end, and split a long English sentence where Tamil would. Give the meaning of an idiom instead of its words. Use the respectful forms for God and Jesus (அவர், never அவன்).',
   zh: 'Write in Simplified Chinese characters with Chinese punctuation. Use 上帝 for God, 主 for the Lord, 耶稣基督 for Jesus Christ, 圣灵 for the Holy Spirit.',
   'zh-TW': 'Write in Traditional Chinese characters (as used in Taiwan and Hong Kong churches) with Chinese punctuation. Use 上帝 for God, 主 for the Lord, 耶穌基督 for Jesus Christ, 聖靈 for the Holy Spirit.',
 };

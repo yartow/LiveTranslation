@@ -17,6 +17,7 @@
     "test:regression": "vitest run tests/regression",
     "eval:asr": "node --import tsx scripts/asr-eval.ts",
     "eval:translate": "node --env-file=.env --import tsx scripts/translate-eval.ts",
+    "eval:listener": "node --env-file=.env --import tsx scripts/listener-eval.ts",
     "draft:asr": "node --import tsx scripts/asr-draft.ts",
     "edits:asr": "node --import tsx scripts/asr-edits.ts"
   },

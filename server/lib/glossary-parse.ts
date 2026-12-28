@@ -87,7 +87,8 @@ export interface ParsedGlossary {
   /**
    * Every fixed row that survived sanitising — `fixed` keeps one row per Dutch term (the Dutch -> English
    * lookup needs exactly one answer), this keeps them all: the book "Jesaja" and the prophet "Jesaja" are
-   * two rows, and the English -> Hindi/Tamil/Chinese lookup needs both. Terms that are Contextafhankelijk are not in it.
+   * two rows, and the English -> Hindi/Tamil/Chinese lookup needs both. Contextafhankelijk rows are not in it, but a
+   * fixed row whose Dutch word is also Contextafhankelijk is: "Genade" may be ambiguous Dutch, "Grace" is not.
    */
   fixedAll: GlossaryRow[];
   context: GlossaryRow[];
@@ -314,8 +315,7 @@ export function parseGlossaryCsv(text: string): ParsedGlossary {
 
   const { fixed, context } = resolveDuplicates(raw, warnings);
 
-  const contextKeys = new Set(context.map(r => r.nl.toLowerCase()));
-  const fixedAll = raw.filter(r => r.category !== 'Contextafhankelijk' && !contextKeys.has(r.nl.toLowerCase()));
+  const fixedAll = raw.filter(r => r.category !== 'Contextafhankelijk');
   const languageCounts: Partial<Record<ExtraListenerLang, number>> = {};
   for (const l of read.languageColumns) {
     languageCounts[l] = fixedAll.filter(r => r.lang?.[l]).length;

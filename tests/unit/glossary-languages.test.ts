@@ -66,6 +66,11 @@ describe('glossary CSV with language columns', () => {
 
 describe('English -> language glossary lookup', () => {
   const rows = (text: string) => parseGlossaryCsv(`${HEADER8}\n${text}`).fixedAll;
+
+  it('keeps the fixed row of a Dutch word that is also Contextafhankelijk: the English term is not ambiguous', () => {
+    const parsed = rows('Genade,Grace,Theologisch,,,x,,\nGenade,Grace / Mercy,Contextafhankelijk,,,,,');
+    expect(parsed.map(r => r.en)).toEqual(['Grace']);
+  });
   const glossary = (text: string, lang: 'hi' | 'zh' = 'hi') => buildLanguageGlossary(rows(text), lang, 'v1');
   const find = (g: ReturnType<typeof glossary>, ...texts: string[]) => findTerms(g, texts).map(t => `${t.en}=${t.term}`);
 

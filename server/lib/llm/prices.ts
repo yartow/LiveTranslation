@@ -19,6 +19,7 @@ export interface ModelPrice {
 
 /** Longest matching prefix wins, so dated snapshots ("gpt-4o-mini-2024-07-18") find their family. */
 const PRICES: Record<string, ModelPrice> = {
+  'gpt-5.6-sol': { input: 5, output: 30, cachedInput: 0.5 },
   'gpt-6-luna': { input: 0.1, output: 0.5, cachedInput: 0.01 },
   'gpt-6.1-terra': { input: 1, output: 5, cachedInput: 0.05 },
   'gpt-4o-mini-transcribe': { input: 1.25, output: 5, audioInput: 3 },
@@ -27,6 +28,8 @@ const PRICES: Record<string, ModelPrice> = {
   'gpt-4o': { input: 2.5, output: 10, cachedInput: 1.25 },
   'gpt-4.1-mini': { input: 0.4, output: 1.6, cachedInput: 0.1 },
   'gpt-4.1': { input: 2, output: 8, cachedInput: 0.5 },
+  'claude-opus-5-6': { input: 4, output: 20, cachedInput: 0.2, cacheWrite: 5 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cachedInput: 0.1, cacheWrite: 2.5 },
   'claude-haiku-4-5': { input: 1, output: 5, cachedInput: 0.1, cacheWrite: 1.25 },
 };
 

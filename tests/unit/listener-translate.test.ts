@@ -23,6 +23,9 @@ describe('parseMarkedReply', () => {
 describe('prompt building', () => {
   it('names the language and carries its terminology hint', () => {
     expect(buildSystemPrompt('ta')).toContain('Tamil');
+    expect(buildSystemPrompt('ta')).toContain('grace = கிருபை');
+    expect(buildSystemPrompt('ta')).toContain('verb at the end');
+    expect(buildSystemPrompt('hi')).not.toContain('verb at the end');
     expect(buildSystemPrompt('zh')).toContain('上帝');
     expect(buildSystemPrompt('zh-TW')).toContain('Traditional Chinese');
   });
