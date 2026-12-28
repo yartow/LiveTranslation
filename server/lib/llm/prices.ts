@@ -21,6 +21,7 @@ export interface ModelPrice {
 const PRICES: Record<string, ModelPrice> = {
   'gpt-5.6-sol': { input: 5, output: 30, cachedInput: 0.5 },
   'gpt-6-luna': { input: 0.1, output: 0.5, cachedInput: 0.01 },
+  'gpt-6.2-sol': { input: 2, output: 10, cachedInput: 0.1 },
   'gpt-6.1-terra': { input: 1, output: 5, cachedInput: 0.05 },
   'gpt-4o-mini-transcribe': { input: 1.25, output: 5, audioInput: 3 },
   'gpt-4o-transcribe': { input: 2.5, output: 10, audioInput: 6 },

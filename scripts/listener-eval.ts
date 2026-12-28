@@ -6,6 +6,8 @@
 //   npm run eval:listener -- --lang ta --run openai:gpt-6-luna#old --run openai:gpt-6-luna --run openai:gpt-5.6-sol
 //
 //   --run provider[:model][#old]  what to test (repeatable). "#old" = the Tamil prompt as it was before 28 Dec 2026.
+//                                 "sarvam[:model]" (eval only, not in the app; SARVAM_API_KEY) is a translation
+//                                 service: it gets no prompt, context or glossary. Default sarvam-translate:v1.
 //   --lang hi|ta|zh|zh-TW         default ta
 //   --rows n                      rows to test (default 60)
 //   --seed n                      which rows and in what order (default 1)
@@ -28,6 +30,7 @@ import {
   seededRandom, selectItems, shuffle, transcriptRows, wordCount, type Item, type JudgedError,
 } from './lib/listener-eval';
 import { parseRunSpec, summarize, type RunSpec } from './lib/translate-metrics';
+import { sarvamCostUsd, sarvamTranslate } from './lib/sarvam';
 import type { ExtraListenerLang } from '../server/lib/listener-lang';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -42,7 +45,7 @@ const OLD_HINTS: Partial<Record<ExtraListenerLang, string>> = {
   ta: 'Write in Tamil script. Use established Tamil Christian terms as in the Tamil Bible: God = தேவன், the Lord = கர்த்தர், Jesus Christ = இயேசு கிறிஸ்து, the Holy Spirit = பரிசுத்த ஆவி.',
 };
 
-interface Run extends RunSpec { label: string; old: boolean }
+type Run = { label: string; old: boolean } & (RunSpec | { provider: 'sarvam'; model?: string });
 interface Args {
   lang: ExtraListenerLang; runs: Run[]; rows: number; seed: number; glossary: string; judge: string; effort: string;
   dry: boolean; verbose: boolean; sheet: boolean; from?: string;
@@ -60,8 +63,10 @@ function parseArgs(argv: string[]): Args {
     if (t === '--run') {
       const raw = argv[++i] ?? '';
       const old = raw.endsWith('#old');
-      const spec = parseRunSpec(old ? raw.slice(0, -4) : raw);
-      if (!spec) throw new Error(`Unknown --run "${raw}" (expected openai, claude or ollama, optionally ":model" and "#old")`);
+      const name = old ? raw.slice(0, -4) : raw;
+      const sarvam = /^sarvam(?::(.+))?$/.exec(name);
+      const spec = sarvam ? { provider: 'sarvam' as const, model: sarvam[1] } : parseRunSpec(name);
+      if (!spec) throw new Error(`Unknown --run "${raw}" (expected openai, claude, ollama or sarvam, optionally ":model" and "#old")`);
       a.runs.push({ ...spec, label: raw, old });
     } else if (t === '--lang') a.lang = argv[++i] as ExtraListenerLang;
     else if (t === '--rows') a.rows = Number(argv[++i]) || a.rows;
@@ -159,11 +164,16 @@ async function run(args: Args, items: Item[]): Promise<Saved> {
     setListenerServiceId(serviceId);
     process.stdout.write(`${spec.label} `);
     let firstError = '';
-    await pool(results, CONCURRENCY, async result => {
+    let sarvamChars = 0;
+    // One at a time for Sarvam: its pay-as-you-go limit is 60 requests a minute.
+    await pool(results, spec.provider === 'sarvam' ? 1 : CONCURRENCY, async result => {
       const startedAt = Date.now();
       let text: string | null = null;
       try {
-        [text] = await providerTranslate({
+        if (spec.provider === 'sarvam') {
+          text = await sarvamTranslate(result.item.text, args.lang, spec.model);
+          sarvamChars += result.item.text.length;
+        } else [text] = await providerTranslate({
           lang: args.lang, texts: [result.item.text], before: result.item.before,
           model: { provider: spec.provider, model: spec.model ?? 'gpt-6-luna' },
           ollamaModel: spec.provider === 'ollama' ? spec.model : undefined,
@@ -175,7 +185,7 @@ async function run(args: Args, items: Item[]): Promise<Saved> {
       result.versions[args.runs.indexOf(spec)] = { run: spec.label, text, errors: null, latencyMs: Date.now() - startedAt };
     });
     if (firstError) console.log(`  first error: ${firstError.slice(0, 200)}`);
-    costs[spec.label] = costOf(usageFor(serviceId));
+    costs[spec.label] = spec.provider === 'sarvam' ? sarvamCostUsd(sarvamChars) : costOf(usageFor(serviceId));
   }
   LANGUAGE_HINTS[args.lang] = currentHint;
 
@@ -270,6 +280,8 @@ async function main() {
     console.log(`${items.length} rows (${items.reduce((n, i) => n + wordCount(i.text), 0)} English words) → ${args.lang}; runs: ${args.runs.map(r => r.label).join(', ')}`);
     console.log(`${items.length * args.runs.length} translation call(s) + ${items.length} judge call(s) (${args.judge})${args.dry ? ' — none made: --dry' : ''}\n`);
     if (args.dry) return;
+    // Before anything is paid for: a missing key would leave that run empty and no row judged for every run.
+    if (args.runs.some(r => r.provider === 'sarvam') && !process.env.SARVAM_API_KEY) throw new Error('SARVAM_API_KEY is not set in .env');
     saved = await run(args, items);
     const out = join(OUT_DIR, `results-${saved.at.replace(/[:.]/g, '-')}.json`);
     writeFileSync(out, JSON.stringify(saved, null, 2) + '\n');

@@ -65,11 +65,26 @@ Tamil is translated from the finished English, one row at a time, by `gpt-6-luna
 - `gpt-5.6-sol` cost $0.042 for the 5 rows. It was above the 3 s p95 limit set for live use, but the 5 rows
   include two very long ones.
 
+## Second run: cheaper models and Sarvam, 28 December 2026 (59 of 60 rows judged)
+
+| run | errors / 1000 words | critical | major | minor | latency p50 / p95 | per service (estimate) |
+|---|---|---|---|---|---|---|
+| `gpt-6-luna` | 44.7 | 2 | 12 | 45 | 1.8 s / 2.7 s | $0.02 |
+| `gpt-6.1-terra` | 22.9 | 0 | 7 | 29 | 3.6 s / 5.5 s | $0.23 |
+| `gpt-6.2-sol` | 16.8 | 1 | 4 | 17 | 3.7 s / 5.4 s | $0.46 |
+| `sarvam-translate:v1` | 237.8 | 18 | 73 | 120 | 1.2 s / 1.7 s | $1.10 |
+
+- Judge `claude-sonnet-5-6`; it flagged 7 of 7 damaged lines ($0.91). No Tamil reader has checked anything.
+- **Sarvam is out**: far more errors, and no cheaper. It got no prompt, context or glossary (its API takes none).
+- **`gpt-6.1-terra` is the pick**: half the errors of luna, works on live as it is (live still has the old prompt,
+  not tested with terra). `gpt-6.2-sol` is slightly better, needs the `openai-models.ts` change on live.
+- Results: `data/listener-eval/results-2026-12-28T15-29-26-911Z.json`.
+
 ## Open, in this order
 
-1. **Set the model:** Settings → Sermon mode → Listeners → Tamil → `gpt-5.6-sol`. No code needed; the app's default
-   stays. Roughly $1.30 per service of 9,000 words with one phone reading (estimate from the run above).
-2. **Give the sheet to the Tamil listener** (20 lines, `gpt-6-luna` against `gpt-5.6-sol`, in `data/listener-eval/`;
+1. **Set the model:** Settings → Sermon mode → Listeners → Tamil → `gpt-6.1-terra`. No code needed; the app's
+   default stays. `gpt-5.6-sol` and `gpt-6.2-sol` are the dearer back-ups.
+2. **Give the newest sheet to the Tamil listener** (`gpt-6-luna` against `gpt-6.1-terra`, in `data/listener-eval/`;
    the `-key.md` file is not for them). Ask also which church terms are wrong.
 3. **The lost verses** (seen once in the first trial, not in the 60-row run, not reproduced). Suspicion: the model
    writes `[[2]]` for a verse number and `parseMarkedReply` drops it, which would hit phones too. A safe fix is to
